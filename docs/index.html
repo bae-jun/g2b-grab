@@ -1,0 +1,154 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<title>안전보건대장 대상 공사</title>
+<style>
+  :root {
+    --bg: #f4f5f7; --card: #fff; --ink: #1d2433; --sub: #5d6778; --line: #e2e5ea;
+    --accent: #1f6feb; --hot: #d1361f; --warn: #b7791f; --ok: #2f855a;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #12151b; --card: #1b2029; --ink: #e8ebf0; --sub: #9aa4b5; --line: #2b3240;
+            --accent: #58a6ff; --hot: #ff7b63; --warn: #e3b341; --ok: #56d364; }
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--ink);
+         font-family: -apple-system, "Apple SD Gothic Neo", "Malgun Gothic", "Noto Sans KR", sans-serif;
+         font-size: 15px; line-height: 1.5; }
+  header { padding: 18px 16px 6px; max-width: 860px; margin: 0 auto; }
+  h1 { font-size: 20px; margin: 0 0 4px; }
+  .meta { color: var(--sub); font-size: 13px; }
+  .stats { display: flex; gap: 8px; margin: 12px 0 4px; }
+  .stat { flex: 1; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+  .stat b { display: block; font-size: 22px; }
+  .stat span { color: var(--sub); font-size: 12px; }
+  .bar { position: sticky; top: 0; z-index: 2; background: var(--bg); padding: 8px 16px; max-width: 860px; margin: 0 auto; }
+  .bar input { width: 100%; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px;
+               background: var(--card); color: var(--ink); font-size: 15px; }
+  .tabs { display: flex; gap: 6px; margin-top: 8px; }
+  .tabs button { flex: 1; padding: 8px 0; border: 1px solid var(--line); border-radius: 8px;
+                 background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
+  .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  main { max-width: 860px; margin: 0 auto; padding: 4px 16px 40px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 10px 0; }
+  .card.new { border-left: 4px solid var(--hot); }
+  .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
+  .name { font-weight: 700; font-size: 16px; }
+  .badge { flex: none; font-size: 12px; padding: 2px 8px; border-radius: 99px; color: #fff; white-space: nowrap; }
+  .b-t { background: var(--hot); } .b-n { background: var(--warn); }
+  .amt { font-size: 18px; font-weight: 700; margin: 6px 0 2px; }
+  .amt small { font-weight: 400; color: var(--sub); font-size: 13px; }
+  .sum { color: var(--sub); margin: 4px 0 8px; }
+  dl { display: grid; grid-template-columns: 64px 1fr; gap: 3px 8px; margin: 0; font-size: 14px; }
+  dt { color: var(--sub); }
+  dd { margin: 0; word-break: keep-all; overflow-wrap: anywhere; }
+  .call { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+  .call a { text-decoration: none; padding: 9px 12px; border-radius: 9px; font-size: 14px; }
+  .call .tel { background: var(--ok); color: #fff; font-weight: 700; }
+  .call .tel2 { border: 1px solid var(--ok); color: var(--ok); }
+  .call .link { border: 1px solid var(--line); color: var(--ink); }
+  details { margin-top: 8px; font-size: 13px; color: var(--sub); }
+  details p { margin: 4px 0; white-space: pre-line; }
+  .empty { text-align: center; color: var(--sub); padding: 40px 0; }
+  footer { max-width: 860px; margin: 0 auto; padding: 0 16px 30px; color: var(--sub); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <h1>🏗 안전보건대장 대상 공사</h1>
+  <div class="meta" id="meta">불러오는 중…</div>
+  <div class="stats">
+    <div class="stat"><b id="s-t">-</b><span>대상 (50억↑)</span></div>
+    <div class="stat"><b id="s-n">-</b><span>확인 필요 (40~50억)</span></div>
+    <div class="stat"><b id="s-w">-</b><span>최근 7일 신규</span></div>
+  </div>
+</header>
+<div class="bar">
+  <input id="q" type="search" placeholder="공사명·기관·업체·지역 검색">
+  <div class="tabs">
+    <button data-f="대상" class="on">대상</button>
+    <button data-f="확인필요">확인 필요</button>
+    <button data-f="전체">전체</button>
+  </div>
+</div>
+<main id="list"></main>
+<footer>
+  매일 아침 나라장터 개찰 결과(경남 현장)에서 자동으로 모읍니다.
+  총공사금액은 추정가격×1.1(부가세)로 어림한 값이라, 관급자재가 있으면 실제 금액은 더 큽니다.
+  연락처는 공고 첨부에서 뽑은 것이니 통화 전 공고 원문을 한 번 확인하세요.
+</footer>
+<script>
+const $ = s => document.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const eok = v => { const n = Number(v); return n ? (n / 1e8).toFixed(1).replace(/\.0$/, "") + "억" : "-"; };
+const telHref = p => "tel:" + String(p).replace(/[^\d]/g, "");
+const day = s => String(s || "").slice(0, 10);
+let rows = [], filt = "대상";
+
+function card(r) {
+  const isT = r["구분"] === "대상";
+  const fresh = r["처음확인"] && (Date.now() - new Date(r["처음확인"].replace(" ", "T") + "+09:00")) < 3 * 864e5;
+  const contacts = [];
+  if (r["실무전화"]) contacts.push(`<a class="tel" href="${telHref(r["실무전화"])}">📞 실무 ${esc(r["실무전화"])}</a>`);
+  if (r["계약전화"]) contacts.push(`<a class="tel2" href="${telHref(r["계약전화"])}">계약 ${esc(r["계약전화"])}</a>`);
+  if (r.URL) contacts.push(`<a class="link" href="${esc(r.URL)}" target="_blank" rel="noopener">공고 원문 ↗</a>`);
+  const others = (r["기타연락처"] || []).map(o =>
+    [o["구분"], o["부서"], o["성명"], o["전화"]].filter(Boolean).map(esc).join(" · ")).join("<br>");
+  const win = r["낙찰업체"] ? `${esc(r["낙찰업체"])}${r["낙찰구분"] ? ` <small>(${esc(r["낙찰구분"])})</small>` : ""}${r["대표자"] ? ` · 대표 ${esc(r["대표자"])}` : ""}` : "";
+  return `<div class="card${fresh ? " new" : ""}">
+    <div class="top"><div class="name">${esc(r["공사명"])}</div>
+      <span class="badge ${isT ? "b-t" : "b-n"}">${isT ? "대상" : "확인 필요"}</span></div>
+    <div class="amt">총 ${eok(r["총공사금액추정"])} <small>추정가격 ${eok(r["추정가격"])}</small></div>
+    ${r["공사요약"] ? `<div class="sum">${esc(r["공사요약"])}</div>` : ""}
+    <dl>
+      <dt>발주</dt><dd>${esc(r["발주기관"]) || "-"}</dd>
+      ${r["현장"] ? `<dt>현장</dt><dd>${esc(r["현장"])}</dd>` : ""}
+      <dt>개찰</dt><dd>${esc(day(r["개찰일시"])) || "-"}</dd>
+      ${win ? `<dt>낙찰</dt><dd>${win}</dd>` : ""}
+      ${r["실무담당"] ? `<dt>실무</dt><dd><b>${esc(r["실무담당"])}</b></dd>` : ""}
+      ${r["계약담당"] ? `<dt>계약</dt><dd>${esc(r["계약담당"])}</dd>` : ""}
+      ${others ? `<dt>기타</dt><dd>${others}</dd>` : ""}
+    </dl>
+    ${contacts.length ? `<div class="call">${contacts.join("")}</div>` : ""}
+    ${(r["개요"] || r["근거"]) ? `<details><summary>공사 개요·연락처 근거</summary>
+      ${r["개요"] ? `<p>${esc([].concat(r["개요"]).join("\n"))}</p>` : ""}${r["근거"] ? `<p>근거: ${esc(r["근거"])}</p>` : ""}
+      <p>공고번호 ${esc(r["공고번호"])} · 처음 확인 ${esc(r["처음확인"])}</p></details>` : ""}
+  </div>`;
+}
+
+function render() {
+  const q = $("#q").value.trim().toLowerCase();
+  const list = rows.filter(r => (filt === "전체" || r["구분"] === filt) &&
+    (!q || JSON.stringify(r).toLowerCase().includes(q)));
+  $("#list").innerHTML = list.length ? list.map(card).join("")
+    : `<div class="empty">${rows.length ? "조건에 맞는 공사가 없습니다." : "아직 모인 공사가 없습니다."}</div>`;
+}
+
+document.querySelectorAll(".tabs button").forEach(b => b.onclick = () => {
+  document.querySelectorAll(".tabs button").forEach(x => x.classList.remove("on"));
+  b.classList.add("on"); filt = b.dataset.f; render();
+});
+$("#q").oninput = render;
+
+Promise.all([
+  fetch("data/ledger.json", {cache: "no-store"}).then(r => r.ok ? r.json() : []).catch(() => []),
+  fetch("data/runs.json", {cache: "no-store"}).then(r => r.ok ? r.json() : []).catch(() => []),
+]).then(([l, runs]) => {
+  rows = l;
+  const t = l.filter(r => r["구분"] === "대상");
+  $("#s-t").textContent = t.length;
+  $("#s-n").textContent = l.length - t.length;
+  $("#s-w").textContent = l.filter(r => r["처음확인"] &&
+    (Date.now() - new Date(r["처음확인"].replace(" ", "T") + "+09:00")) < 7 * 864e5).length;
+  const last = runs[runs.length - 1];
+  $("#meta").textContent = last
+    ? `마지막 확인 ${last["확인시각"]} · 조회 ${last["조회기간"]} · 그날 대상 ${last["대상"]}건`
+    : "아직 확인 기록이 없습니다.";
+  render();
+});
+</script>
+</body>
+</html>

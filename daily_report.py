@@ -251,6 +251,13 @@ def main():
         targets, near = sl.find_targets(g, d_from, d_to, region,
                                         task=w["업무구분"])
         ledger_lines = sl.mail_section(targets, near, d_from, d_to)
+        try:
+            sl.save_history(targets, near, d_from, d_to, region)
+        except Exception as e:
+            print(f"[대장] 대시보드 기록 저장 실패: {e}")
+        site = os.environ.get("DASHBOARD_URL")
+        if site:
+            ledger_lines.insert(1, f"  대시보드: {site}")
         today = datetime.date.today().strftime("%Y-%m-%d")
         if targets:
             subject = (f"[나라장터] {today} ★안전보건대장 대상 {len(targets)}건"

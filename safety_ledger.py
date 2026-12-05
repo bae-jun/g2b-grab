@@ -300,9 +300,63 @@ def find_targets(g, date_from, date_to, region, task="공사", log=print):
     near_out = [{"공고번호": str(it.get("bidNtceNo", "")),
                  "공사명": it.get("bidNtceNm", ""),
                  "발주기관": it.get("dminsttNm", ""),
+                 "현장": it.get("cnstrtsiteRgnNm", ""),
+                 "공종": it.get("mainCnsttyNm", ""),
+                 "개찰일시": it.get("opengDt", ""),
+                 "계약담당": it.get("ntceInsttOfclNm", ""),
+                 "계약전화": it.get("ntceInsttOfclTelNo", ""),
                  "추정가격": prc, "총공사금액추정": total,
                  "URL": it.get("bidNtceDtlUrl") or ""} for total, prc, it in near]
     return out, near_out
+
+
+# ------------------------------------------------------------
+# 대시보드용 기록 (docs/data/*.json → GitHub Pages가 그대로 보여준다)
+# ------------------------------------------------------------
+DATA_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)),
+                        "docs", "data")
+
+
+def _load(path, default):
+    import json
+    try:
+        with open(path, encoding="utf-8") as f:
+            return json.load(f)
+    except Exception:
+        return default
+
+
+def save_history(targets, near, date_from, date_to, region, log=print):
+    """대상·경계 공사를 누적 저장하고, 오늘 확인했다는 기록을 남긴다"""
+    import json
+    os.makedirs(DATA_DIR, exist_ok=True)
+    kst = datetime.timezone(datetime.timedelta(hours=9))
+    now = datetime.datetime.now(kst).strftime("%Y-%m-%d %H:%M")
+    path = os.path.join(DATA_DIR, "ledger.json")
+    rows = {r["공고번호"]: r for r in _load(path, [])}
+    for t in targets:
+        old = rows.get(t["공고번호"], {})
+        rows[t["공고번호"]] = {**t, "구분": "대상",
+                            "처음확인": old.get("처음확인", now), "갱신": now}
+    for t in near:
+        if rows.get(t["공고번호"], {}).get("구분") == "대상":
+            continue
+        old = rows.get(t["공고번호"], {})
+        rows[t["공고번호"]] = {**old, **t, "구분": "확인필요",
+                            "처음확인": old.get("처음확인", now), "갱신": now}
+    out = sorted(rows.values(),
+                 key=lambda r: (str(r.get("개찰일시", "")), r["공고번호"]),
+                 reverse=True)
+    with open(path, "w", encoding="utf-8") as f:
+        json.dump(out, f, ensure_ascii=False, indent=1)
+
+    rpath = os.path.join(DATA_DIR, "runs.json")
+    runs = _load(rpath, [])
+    runs.append({"확인시각": now, "조회기간": f"{date_from} ~ {date_to}",
+                 "지역": region, "대상": len(targets), "확인필요": len(near)})
+    with open(rpath, "w", encoding="utf-8") as f:
+        json.dump(runs[-120:], f, ensure_ascii=False, indent=1)
+    log(f"[대장] 대시보드 기록 저장: 누적 {len(out)}건")
 
 
 # ------------------------------------------------------------

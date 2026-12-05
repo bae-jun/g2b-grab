@@ -22,7 +22,7 @@ concurrency:
   cancel-in-progress: false
 
 permissions:
-  contents: read
+  contents: write   # 대시보드 기록(docs/data) 커밋용
   actions: read
 
 jobs:
@@ -48,6 +48,7 @@ jobs:
       DAYS_BACK: ${{ inputs.days_back || vars.DAYS_BACK || '1' }}
       INCLUDE_NATIONWIDE: ${{ vars.INCLUDE_NATIONWIDE || '0' }}
       MAX_ATTACH: ${{ vars.MAX_ATTACH || '4' }}
+      DASHBOARD_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/
     steps:
       - name: 오늘 이미 보냈는지 확인
         id: guard
@@ -75,3 +76,17 @@ jobs:
         run: pip install -r requirements.txt
       - if: steps.guard.outputs.skip != '1'
         run: python daily_report.py
+
+      - name: 대시보드 기록 올리기
+        if: steps.guard.outputs.skip != '1' && !cancelled()
+        run: |
+          git config user.name  "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add docs/data
+          if git diff --cached --quiet; then echo "바뀐 기록 없음"; exit 0; fi
+          git commit -m "대시보드 기록 $(date '+%F %H:%M')"
+          for i in 1 2 3; do
+            git pull --rebase origin "${GITHUB_REF_NAME}" && git push && exit 0
+            sleep 5
+          done
+          exit 1
