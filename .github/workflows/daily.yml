@@ -38,6 +38,8 @@ jobs:
       SMTP_USER: ${{ secrets.SMTP_USER }}
       SMTP_PASS: ${{ secrets.SMTP_PASS }}
       MAIL_TO: ${{ secrets.MAIL_TO }}
+      TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+      TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
       SEARCH_TYPE: ${{ vars.SEARCH_TYPE || '개찰결과' }}
       TASK: ${{ vars.TASK || '공사' }}
       REGION: ${{ vars.REGION || '경상남도' }}

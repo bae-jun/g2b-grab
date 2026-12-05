@@ -233,12 +233,39 @@ def main():
     if not os.environ.get("ANTHROPIC_API_KEY"):
         summary.append("[안내] AI 정밀 추출 꺼짐 — 실무담당은 규칙 기반으로 "
                        "찾았습니다. 빈 칸은 공고 링크에서 확인하세요.")
+    # ── 안전보건대장 작성대상(총공사금액 50억 이상) 확인 ──
+    # 이 부분이 실패해도 기존 리포트 메일은 나가야 하므로 따로 감싼다
+    w = build_widgets()
+    d_from, d_to = w["조회 시작일"], w["조회 종료일"]
+    region = w["참가제한지역"]
+    if region in ("전체", "전국(제한없음)"):
+        region = "경상남도"
+    ledger_lines, subject = [], None
+    try:
+        import safety_ledger as sl
+        targets, near = sl.find_targets(g, d_from, d_to, region,
+                                        task=w["업무구분"])
+        ledger_lines = sl.mail_section(targets, near, d_from, d_to)
+        today = datetime.date.today().strftime("%Y-%m-%d")
+        if targets:
+            subject = (f"[나라장터] {today} ★안전보건대장 대상 {len(targets)}건"
+                       f" / 개찰결과 리포트")
+            n = sl.send_telegram(sl.telegram_messages(targets, near,
+                                                      d_from, d_to))
+            print(f"[대장] 텔레그램 {n}건 전송")
+    except Exception:
+        tb = traceback.format_exc()
+        print(tb, flush=True)
+        ledger_lines = ["■ 안전보건대장 대상 확인 중 오류가 났습니다 "
+                        "(아래 기존 리포트는 정상).", tb[-600:], "─" * 30]
+    summary = ledger_lines + ([""] if ledger_lines else []) + summary
+
     if not saved["files"]:
         print("생성된 엑셀이 없습니다(조건 충족 0건 또는 조회 실패).")
         # 0건이어도 알림 메일은 발송해 매일 확인 가능하게 한다
-        send_mail([], summary or ["조건 충족 0건"])
+        send_mail([], summary or ["조건 충족 0건"], subject=subject)
         return
-    send_mail(saved["files"], summary)
+    send_mail(saved["files"], summary, subject=subject)
 
 
 if __name__ == "__main__":
