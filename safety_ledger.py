@@ -57,7 +57,9 @@ def _overview(g, notice):
             val = line[m.end():].strip(" :：-·○●□■")
             if len(val) < 4 and i + 1 < len(lines):      # 표: 값이 다음 칸
                 val = lines[i + 1].strip(" :：-·")
-            if len(val) < 2 or g["PHONE_RE"].search(val):
+            val = re.sub(r"^[\d\.\)\s가-하]{1,8}[\.\)]\s*", "", val).strip()
+            if (len(val) < 2 or g["PHONE_RE"].search(val)
+                    or re.search(r"관리번호|공고번호|입찰번호", val)):
                 continue
             seen.add(label)
             found.append(f"{label}: {val[:90]}")
