@@ -21,7 +21,12 @@ import types
 import smtplib
 import datetime
 import contextlib
+import traceback
 from email.message import EmailMessage
+
+# 웹 화면용 안내문이라 메일 본문에는 넣지 않는 문장들
+UI_ONLY_HINTS = ("입찰공고·개찰결과 조회 +", "ANTHROPIC_API_KEY", "Streamlit",
+                 "uptimerobot", "활용신청", "Secrets")
 
 OUT_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "out")
 os.makedirs(OUT_DIR, exist_ok=True)
@@ -139,7 +144,7 @@ def build_widgets():
 # ------------------------------------------------------------
 # 3) 메일 발송
 # ------------------------------------------------------------
-def send_mail(files, summary):
+def send_mail(files, summary, subject=None, footer=None):
     host = os.environ.get("SMTP_HOST")
     to = os.environ.get("MAIL_TO")
     if not host or not to:
@@ -152,13 +157,16 @@ def send_mail(files, summary):
 
     today = datetime.date.today().strftime("%Y-%m-%d")
     msg = EmailMessage()
-    msg["Subject"] = f"[나라장터] {today} 개찰결과 리포트"
+    msg["Subject"] = subject or f"[나라장터] {today} 개찰결과 리포트"
     msg["From"] = sender
     msg["To"] = to
     body = [f"{today} 나라장터 자동 조회 결과입니다.", ""]
     body += summary
-    body += ["", "첨부된 엑셀에서 실무담당 연락처를 확인하세요.",
-             "- 자동 발송 (g2b-grab daily report)"]
+    body += [""] + (footer if footer is not None else
+                    ["첨부된 엑셀에서 낙찰업체와 실무담당 연락처를 확인하세요.",
+                     "낙찰 구분이 '개찰1순위'인 건은 적격심사 등으로 최종 낙찰자가 "
+                     "바뀔 수 있습니다."])
+    body += ["", "- 자동 발송 (g2b-grab daily report)"]
     msg.set_content("\n".join(body))
     for path in files:
         with open(path, "rb") as f:
@@ -204,9 +212,27 @@ def main():
         exec(compile(src, "app.py", "exec"), g)
     except stub.StopException:
         pass
+    except Exception:
+        # 조용히 하루가 빠지지 않도록, 실패해도 오류 메일을 보낸다
+        tb = traceback.format_exc()
+        print(tb, flush=True)
+        today = datetime.date.today().strftime("%Y-%m-%d")
+        try:
+            send_mail([], ["자동 조회 중 오류가 나서 오늘 리포트를 만들지 못했습니다.",
+                           "", "오류 내용(마지막 부분):", tb[-1500:]],
+                      subject=f"[나라장터] {today} 리포트 실패 - 확인 필요",
+                      footer=["GitHub의 g2b-grab 저장소 Actions 탭에서 "
+                              "전체 기록을 볼 수 있습니다."])
+        except Exception as e:
+            print(f"오류 메일도 보내지 못함: {e}")
+        sys.exit(1)
 
     summary = [l for l in saved["logs"]
-               if l.startswith(("[결과]", "[안내]", "[경고]", "[오류]"))]
+               if l.startswith(("[결과]", "[안내]", "[경고]", "[오류]"))
+               and not any(h in l for h in UI_ONLY_HINTS)]
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        summary.append("[안내] AI 정밀 추출 꺼짐 — 실무담당은 규칙 기반으로 "
+                       "찾았습니다. 빈 칸은 공고 링크에서 확인하세요.")
     if not saved["files"]:
         print("생성된 엑셀이 없습니다(조건 충족 0건 또는 조회 실패).")
         # 0건이어도 알림 메일은 발송해 매일 확인 가능하게 한다

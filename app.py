@@ -131,6 +131,14 @@ TASKS_BSIS = {
     "외자": None,
 }
 
+# 업무구분 -> 낙찰된 목록 현황 오퍼레이션 (최종 낙찰자 확정 정보)
+TASKS_SCSBID = {
+    "공사": "getScsbidListSttusCnstwk",
+    "물품": "getScsbidListSttusThng",
+    "용역": "getScsbidListSttusServc",
+    "외자": "getScsbidListSttusFrgcpt",
+}
+
 # ※ https를 먼저 시도하고, 실패하면 http로 재시도한다.
 #    (GitHub Actions 등 일부 서버 환경에서는 http 접속이 차단되어
 #     "Max retries exceeded" 오류가 발생하므로 https가 우선이어야 한다)
@@ -151,10 +159,23 @@ SCSBID_BASES = ([f"https://apis.data.go.kr{p}" for p in _SCSBID_PATHS]
                 + [f"http://apis.data.go.kr{p}" for p in _SCSBID_PATHS])
 
 HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64)"}
-PHONE_RE = re.compile(r"0\d{1,2}[\s\-\.\)]{0,2}\d{3,4}[\s\-\.]{0,2}\d{4}")
+# 실제 국번(02, 031~064, 070, 010 등)으로 시작하는 번호만. '00000010300' 같은
+# 문서 속 숫자열을 전화로 오인하던 문제 방지. 앞뒤가 숫자면 제외.
+PHONE_RE = re.compile(
+    r"(?<!\d)0(?:2|[3-6][1-5]|70|1[016789]|50\d)"
+    r"[\s\-\.\)]{0,2}\d{3,4}[\s\-\.]{0,2}\d{4}(?!\d)")
 CONTACT_KEYWORDS = ["문의", "담당", "감독", "실무", "연락처", "주무관",
                     "문의처", "담당자", "감독관", "공사감독", "전화",
                     "☎", "TEL", "Tel", "T.", "℡"]
+# 실무담당일 가능성이 높은 말 (가중치 높음)
+STRONG_KEYWORDS = ["감독", "실무", "사업담당", "사업부서", "주무관", "설계서",
+                   "설계에 관한", "공사에 관한", "기술", "현장설명", "과업",
+                   "수요기관", "발주부서", "시방"]
+# 실무담당이 아닌 번호 주변에 붙는 말 (감점)
+NEGATIVE_KEYWORDS = ["부패", "비리", "불공정", "신고", "감사", "감찰", "청렴",
+                     "클린페이", "대금", "하도급", "고충", "민원", "조달청",
+                     "1588", "1577", "국가종합전자조달", "전자조달시스템",
+                     "인증서", "공동수급", "보증", "공제조합", "팩스", "FAX"]
 
 
 # ------------------------------------------------------------
@@ -317,15 +338,29 @@ def fetch_openg(bid_ntce_no, task, cache={}):
     ck = (task, bid_ntce_no)
     if ck in cache:
         return cache[ck]
+    # ※ 낙찰정보서비스의 조회구분: 1 등록일시, 2 공고일시, 3 개찰일시, 4 공고번호.
+    #   예전에는 2로 보내 공고번호가 무시되고 결과가 비어 있었다(낙찰업체 공란 원인).
     op = TASKS[task][1]
+    item = _scsbid_by_no(op, bid_ntce_no)
+    if item is not None:
+        # 최종 낙찰자가 확정됐으면 그 정보를 덧붙인다 (적격심사 등으로 늦을 수 있음)
+        win_op = TASKS_SCSBID.get(task)
+        win = _scsbid_by_no(win_op, bid_ntce_no) if win_op else None
+        if win and win.get("bidwinnrNm"):
+            item = {**item, "_final": win}
+    cache[ck] = item
+    return item
+
+
+def _scsbid_by_no(op, bid_ntce_no):
+    """낙찰정보서비스 오퍼레이션을 공고번호(조회구분 4)로 1건 조회"""
     key = get_service_key()
-    item = None
     for base in SCSBID_BASES:
         try:
             r = requests.get(f"{base}/{op}",
                              params={"serviceKey": key, "pageNo": 1,
                                      "numOfRows": 10, "type": "json",
-                                     "inqryDiv": 2, "bidNtceNo": bid_ntce_no},
+                                     "inqryDiv": 4, "bidNtceNo": bid_ntce_no},
                              headers=HEADERS, timeout=30)
             if r.status_code != 200 or r.text.lstrip().startswith("<"):
                 continue
@@ -337,13 +372,34 @@ def fetch_openg(bid_ntce_no, task, cache={}):
                 rows = rows.get("item", [])
             if isinstance(rows, dict):
                 rows = [rows]
-            if rows:
-                item = rows[-1]
-                break
+            rows = [x for x in rows
+                    if str(x.get("bidNtceNo", "")) == str(bid_ntce_no)]
+            return rows[-1] if rows else None
         except Exception:
             continue
-    cache[ck] = item
-    return item
+    return None
+
+
+def winner_of(op_it):
+    """개찰결과에서 업체 정보 정리.
+    반환: (업체명, 사업자번호, 대표자, 금액, 률, 상태)  상태: 낙찰확정|개찰1순위|''"""
+    if not op_it:
+        return ("", "", "", "", "", "")
+    fin = op_it.get("_final") or {}
+    if fin.get("bidwinnrNm"):
+        return (fin.get("bidwinnrNm", ""), fin.get("bidwinnrBizno", ""),
+                fin.get("bidwinnrCeoNm", ""), fin.get("sucsfbidAmt", ""),
+                fin.get("sucsfbidRate", ""), "낙찰확정")
+    if op_it.get("bidwinnrNm"):
+        return (op_it.get("bidwinnrNm", ""), op_it.get("bidwinnrBizno", ""),
+                op_it.get("bidwinnrCeoNm", ""), op_it.get("sucsfbidAmt", ""),
+                op_it.get("sucsfbidRate", ""), "낙찰확정")
+    # opengCorpInfo = "업체명^사업자번호^대표자^투찰금액^투찰률" (1순위)
+    parts = str(op_it.get("opengCorpInfo", "") or "").split("^")
+    if parts and parts[0]:
+        parts += [""] * (5 - len(parts))
+        return (parts[0], parts[1], parts[2], parts[3], parts[4], "개찰1순위")
+    return ("", "", "", "", "", op_it.get("progrsDivCdNm", "") or "")
 
 
 def fetch_psbl_rgn(bid_ntce_no, cache={}):
@@ -462,6 +518,7 @@ def scan_attachments(item, limit, use_ai=False, notice_name=""):
     """선별된 첨부파일에서 담당자 정보 탐색.
     반환: (phone, ctx, src_file, dept, person, via)  via: 'AI'|'규칙'|''"""
     best = ("", "", "", "", "", "")
+    best_score = -1
     for att_name, att_url in attachments_of(item, limit):
         try:
             r = requests.get(att_url, headers=HEADERS, timeout=60, stream=True)
@@ -483,17 +540,20 @@ def scan_attachments(item, limit, use_ai=False, notice_name=""):
                     return (info["전화"], info.get("근거", ""), att_name,
                             info.get("부서", ""), info.get("담당자", ""), "AI")
             # ② 규칙 기반 (AI 미사용/실패 시)
+            # 확실한 번호(점수 3 이상)면 즉시 확정, 아니면 파일들 중 최고점을 쓴다.
+            # 감점 번호(신고센터·감사관 등)만 있으면 비워서 '수동확인필요'로 남긴다.
             contacts = find_contacts(text)
-            if contacts and contacts[0][0] > 0:
+            if contacts and contacts[0][0] >= 3:
                 return (contacts[0][1], contacts[0][2], att_name,
                         "", "", "규칙")
-            if contacts and not best[0]:
+            if contacts and contacts[0][0] > best_score:
+                best_score = contacts[0][0]
                 best = (contacts[0][1], contacts[0][2], att_name,
                         "", "", "규칙")
         except Exception:
             continue
         time.sleep(0.2)
-    return best
+    return best if best_score >= 1 else ("", "", "", "", "", "")
 
 
 # ---------- 문서 텍스트 추출 ----------
@@ -516,6 +576,9 @@ def text_from_hwpx(data):
             for name in z.namelist():
                 if name.startswith("Contents/section"):
                     xml = z.read(name).decode("utf-8", "ignore")
+                    # 문단·표 칸 끝을 줄바꿈으로 살려야 번호 주변 문맥이 맞게 잡힌다
+                    xml = re.sub(r"</hp:p>|</hp:tc>|<hp:lineBreak\s*/>",
+                                 "\n", xml)
                     out.append(re.sub(r"<[^>]+>", " ", xml))
         return "\n".join(out)
     except Exception:
@@ -585,6 +648,7 @@ def dept_of(ctx):
 
 
 ANTHROPIC_URL = "https://api.anthropic.com/v1/messages"
+AI_MODELS = ("claude-haiku-5-5", "claude-haiku-4-5")
 
 
 def get_anthropic_key():
@@ -640,20 +704,26 @@ def ai_extract_contact(doc_text, notice_name, filename):
         "1) 공사감독/현장감독/사업담당/실무담당/주무관 등 실제 업무 담당\n"
         "2) 위가 없으면 문의처로 안내된 담당\n"
         "제외: 계약담당·입찰집행·회계 담당은 실무담당이 따로 있으면 제외.\n"
-        "팩스번호는 전화로 취급하지 마라.\n\n"
+        "팩스번호는 전화로 취급하지 마라.\n"
+        "부패·비리 신고, 감사관, 클린페이, 조달청 콜센터, 하도급 대금 문의 번호는 "
+        "실무담당이 아니므로 절대 고르지 마라.\n\n"
         "반드시 아래 JSON만 출력(설명·백틱 금지). 못 찾으면 전화를 빈값으로:\n"
         '{"부서":"","담당자":"","전화":"","구분":"실무|계약|문의처","근거":"발췌 원문 한 줄"}\n\n'
         f"--- 문서 발췌 ---\n{excerpt}")
     try:
-        r = requests.post(
-            ANTHROPIC_URL,
-            headers={"x-api-key": key,
-                     "anthropic-version": "2023-06-01",
-                     "content-type": "application/json"},
-            json={"model": "claude-haiku-4-5", "max_tokens": 300,
-                  "messages": [{"role": "user", "content": prompt}]},
-            timeout=60)
-        if r.status_code != 200:
+        r = None
+        for model in AI_MODELS:      # 최신 모델 우선, 안 되면 이전 모델
+            r = requests.post(
+                ANTHROPIC_URL,
+                headers={"x-api-key": key,
+                         "anthropic-version": "2023-06-01",
+                         "content-type": "application/json"},
+                json={"model": model, "max_tokens": 300,
+                      "messages": [{"role": "user", "content": prompt}]},
+                timeout=60)
+            if r.status_code == 200:
+                break
+        if r is None or r.status_code != 200:
             return None
         parts = r.json().get("content", [])
         txt = "".join(p.get("text", "") for p in parts
@@ -678,15 +748,22 @@ def find_contacts(text):
     results = []
     if not text:
         return results
-    lines = [l.strip() for l in text.splitlines() if l.strip()]
+    lines = [re.sub(r"\s{2,}", " ", l).strip()
+             for l in text.splitlines() if l.strip()]
     for idx, line in enumerate(lines):
         for m in PHONE_RE.finditer(line):
             phone = re.sub(r"[\s\.\)]", "-", m.group()).strip("-")
             phone = re.sub(r"-{2,}", "-", phone)
             ctx = " / ".join(lines[max(0, idx - 2): idx + 1])[-200:]
+            # 번호 바로 앞(같은 줄 60자 + 짧으면 윗줄 끝)이 그 번호의 설명이다
+            near = line[max(0, m.start() - 60):m.start()]
+            # 같은 줄에 설명이 거의 없을 때(번호만 따로 있는 표 칸 등)만 윗줄을 본다
+            if idx > 0 and len(re.sub(r"[^가-힣A-Za-z]", "", near)) < 4:
+                near = lines[idx - 1][-40:] + " " + near
             score = sum(1 for kw in CONTACT_KEYWORDS if kw in ctx)
-            if "팩스" in line or "FAX" in line.upper():
-                score -= 3
+            score += 2 * sum(1 for kw in STRONG_KEYWORDS if kw in near)
+            score -= 4 * sum(1 for kw in NEGATIVE_KEYWORDS
+                             if kw in near or kw in near.upper())
             results.append((score, phone, ctx))
     results.sort(key=lambda x: -x[0])
     seen, out = set(), []
@@ -845,6 +922,16 @@ def start_scheduler():
         return f"error:{e}"
 
 
+_XL_ILLEGAL = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f]")
+
+
+def _xl_safe(v):
+    """엑셀에 넣을 수 없는 제어문자 제거 (공고문 한 건 때문에 전체가 멈추던 문제)"""
+    if isinstance(v, str):
+        return _XL_ILLEGAL.sub(" ", v)
+    return v
+
+
 def make_excel(headers, rows, sheet):
     wb = openpyxl.Workbook()
     ws = wb.active
@@ -854,7 +941,7 @@ def make_excel(headers, rows, sheet):
         c.font = Font(bold=True)
         c.fill = PatternFill("solid", fgColor="D9E1F2")
     for r in rows:
-        ws.append(r)
+        ws.append([_xl_safe(v) for v in r])
     for i, h in enumerate(headers, 1):
         ws.column_dimensions[openpyxl.utils.get_column_letter(i)].width = \
             max(12, min(55, len(str(h)) * 2 + 8))
@@ -1313,12 +1400,12 @@ if st.button("🔍 조회 시작", type="primary", use_container_width=True):
                      "추출성공" if best_phone else
                      ("공고미확인" if not notice else
                       ("수동확인필요" if do_contacts else "-")))
+            w_nm, w_biz, w_ceo, w_amt, w_rate, w_state = winner_of(op_it)
             rows.append([no, name,
                          src.get("dminsttNm", "") or src.get("ntceInsttNm", ""),
                          src.get("opengDt", "") or src.get("rlOpengDt", ""),
-                         op_it.get("bidwinnrNm", "")
-                         or op_it.get("opengCorpInfo", ""),
-                         prc, op_it.get("sucsfbidRate", ""),
+                         w_nm, w_state, w_ceo, w_biz,
+                         prc, w_rate, op_it.get("prtcptCnum", ""),
                          ((f"{ai_dept} {ai_person}".strip())
                           if (ai_dept or ai_person) else dept_of(best_ctx)),
                          best_phone, best_ctx, src_file,
@@ -1337,16 +1424,18 @@ if st.button("🔍 조회 시작", type="primary", use_container_width=True):
 
         st.dataframe(
             [{"공고명": r[1][:30], "수요기관": r[2], "개찰일": str(r[3])[:10],
-              "낙찰업체": r[4], "추정가격(억)": round(r[5] / 1e8, 2),
-              "실무담당 부서": r[7], "실무담당 전화": r[8],
-              "집행관(계약) 전화": r[12],
-              "공고 바로가기": r[13], "상태": r[-1]} for r in rows],
+              "낙찰업체": r[4], "구분": r[5],
+              "추정가격(억)": round(r[8] / 1e8, 2),
+              "실무담당 부서": r[11], "실무담당 전화": r[12],
+              "집행관(계약) 전화": r[16],
+              "공고 바로가기": r[17], "상태": r[-1]} for r in rows],
             use_container_width=True, hide_index=True,
             column_config={"공고 바로가기": st.column_config.LinkColumn(
                 "공고 바로가기", display_text="열기")})
 
         headers = ["공고번호", "공고명", "수요기관", "개찰일시",
-                   "낙찰업체", "추정가격(원)", "낙찰률(%)",
+                   "낙찰업체", "낙찰 구분", "업체 대표자", "업체 사업자번호",
+                   "추정가격(원)", "낙찰률(%)", "참가업체 수",
                    "실무담당 부서", "실무담당 전화", "추출 문맥", "출처 파일",
                    "집행관(계약담당)", "집행관 전화", "공고 상세URL", "상태"]
         _xls = make_excel(headers, rows, "개찰결과")
