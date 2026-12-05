@@ -57,7 +57,9 @@ def _overview(g, notice):
             val = line[m.end():].strip(" :：-·○●□■")
             if len(val) < 4 and i + 1 < len(lines):      # 표: 값이 다음 칸
                 val = lines[i + 1].strip(" :：-·")
-            val = re.sub(r"^[\d\.\)\s가-하]{1,8}[\.\)]\s*", "", val).strip()
+            # 앞머리 번호표시(1. / 1.1. / 가. / (1) / 1))만 지운다 — 날짜는 건드리지 않음
+            val = re.sub(r"^(?:\d{1,2}(?:\.\d{1,2})*\.|[가-하]\.|\(\d{1,2}\)|"
+                         r"\d{1,2}\))\s+", "", val).strip()
             if (len(val) < 2 or g["PHONE_RE"].search(val)
                     or re.search(r"관리번호|공고번호|입찰번호", val)):
                 continue
