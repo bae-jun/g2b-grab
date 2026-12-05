@@ -136,7 +136,9 @@ def build_widgets():
         "추정가격 하한": float(os.environ.get("PRICE_MIN_UK", "1.0")),
         "추정가격 상한": float(os.environ.get("PRICE_MAX_UK", "0")),
         "공고서에서 실무담당": True,
-        "Claude AI 정밀 추출": bool(os.environ.get("ANTHROPIC_API_KEY")),
+        # AI는 안전보건대장 대상(50억 이상) 건에만 쓴다. 전체 리포트까지 켜려면 AI_ALL=1
+        "Claude AI 정밀 추출": (bool(os.environ.get("ANTHROPIC_API_KEY"))
+                             and os.environ.get("AI_ALL") == "1"),
         "첨부파일 분석 개수": int(os.environ.get("MAX_ATTACH", "4")),
     }
 
@@ -233,6 +235,9 @@ def main():
     if not os.environ.get("ANTHROPIC_API_KEY"):
         summary.append("[안내] AI 정밀 추출 꺼짐 — 실무담당은 규칙 기반으로 "
                        "찾았습니다. 빈 칸은 공고 링크에서 확인하세요.")
+    elif os.environ.get("AI_ALL") != "1":
+        summary.append("[안내] 아래 엑셀은 규칙 기반 추출입니다 "
+                       "(AI 정밀 추출은 안전보건대장 대상 건에만 사용).")
     # ── 안전보건대장 작성대상(총공사금액 50억 이상) 확인 ──
     # 이 부분이 실패해도 기존 리포트 메일은 나가야 하므로 따로 감싼다
     w = build_widgets()

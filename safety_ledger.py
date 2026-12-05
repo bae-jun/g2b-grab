@@ -72,6 +72,128 @@ def _overview(g, notice):
     return found
 
 
+# ------------------------------------------------------------
+# AI 정밀 추출 (대장 대상 건만 — 하루 0~몇 건이라 비용이 작다)
+# ------------------------------------------------------------
+AI_MODEL = "claude-opus-5-5"
+AI_MAX_CHARS = 150_000          # 첨부 합계 상한 (보통 공고문+설명서는 이보다 훨씬 작다)
+
+AI_SCHEMA = {
+    "type": "object",
+    "properties": {
+        "실무담당": {
+            "type": "object",
+            "properties": {
+                "부서": {"type": "string"},
+                "성명": {"type": "string"},
+                "전화": {"type": "string"},
+                "근거": {"type": "string"},
+            },
+            "required": ["부서", "성명", "전화", "근거"],
+            "additionalProperties": False,
+        },
+        "기타연락처": {
+            "type": "array",
+            "items": {
+                "type": "object",
+                "properties": {
+                    "구분": {"type": "string"},
+                    "부서": {"type": "string"},
+                    "성명": {"type": "string"},
+                    "전화": {"type": "string"},
+                },
+                "required": ["구분", "부서", "성명", "전화"],
+                "additionalProperties": False,
+            },
+        },
+        "공사요약": {"type": "string"},
+        "공사위치": {"type": "string"},
+        "공사기간": {"type": "string"},
+        "주요규모": {"type": "string"},
+    },
+    "required": ["실무담당", "기타연락처", "공사요약", "공사위치", "공사기간",
+                 "주요규모"],
+    "additionalProperties": False,
+}
+
+AI_PROMPT = """너는 건설 안전 컨설턴트의 영업 보조다. 아래는 나라장터 공사 입찰공고의 첨부문서들이다.
+이 공사는 총공사금액 50억 이상이라 발주자가 안전보건대장을 작성·확인해야 하는 공사다.
+영업 담당자가 발주처에 전화하려고 한다. 문서에서 아래를 찾아 JSON으로 답하라.
+
+[실무담당] 발주기관(수요기관)에서 이 공사를 실제로 맡은 사람.
+  우선순위: 공사감독·사업담당·설계/과업 담당·주무관 > 수요기관 문의처.
+  제외: 조달청 직원(계약·원가·입찰집행), 부패·비리 신고, 감사관, 클린페이,
+  하도급 대금, 콜센터(1588/1577), 팩스번호.
+  문서에 실제로 적힌 것만 쓴다. 못 찾은 칸은 빈 문자열.
+  근거에는 그 번호가 적힌 원문 한 줄을 그대로 옮긴다.
+[기타연락처] 계약담당, 설계사무소 등 참고할 다른 연락처 (최대 3개, 위 제외 대상은 넣지 않음).
+[공사요약] 어떤 공사인지 영업 통화 전에 알면 좋을 내용을 1~2문장으로
+  (무엇을 짓거나 고치는지, 건물 용도·층수·연면적 등). 문서에 없는 내용은 지어내지 않는다.
+[공사위치] [공사기간] [주요규모] 문서에 적힌 그대로 짧게. 없으면 빈 문자열.
+
+공사명: {name}
+발주기관: {inst}
+"""
+
+
+def ai_detail(g, notice, name, inst, log=print):
+    """공고 첨부(최대 3개)를 Claude가 읽고 실무담당·공사요약을 정리. 실패 시 None"""
+    if not os.environ.get("ANTHROPIC_API_KEY"):
+        return None
+    docs, total = [], 0
+    for fname, url in g["attachments_of"](notice, 3):
+        try:
+            r = requests.get(url, headers=g["HEADERS"], timeout=60)
+            if r.status_code != 200 or len(r.content) > g["MAX_ATTACH_BYTES"]:
+                continue
+            text = g["extract_text"](fname, r.content)
+        except Exception:
+            continue
+        text = re.sub(r"[ \t]{2,}", " ", text or "").strip()
+        if not text:
+            continue
+        room = AI_MAX_CHARS - total
+        if room <= 0:
+            log(f"[대장] 첨부가 길어 '{fname}'은 AI에 넣지 못함")
+            break
+        if len(text) > room:
+            log(f"[대장] '{fname}' 앞부분 {room:,}자만 AI에 전달 "
+                f"(전체 {len(text):,}자)")
+            text = text[:room]
+        docs.append(f"=== 첨부: {fname} ===\n{text}")
+        total += len(text)
+    if not docs:
+        return None
+    try:
+        import json
+        import anthropic
+        client = anthropic.Anthropic()
+        resp = client.beta.messages.create(
+            model=AI_MODEL,
+            max_tokens=16000,
+            betas=["server-side-fallback-2026-07-01"],
+            fallbacks="default",          # 안전 분류로 거절되면 다른 모델이 이어받음
+            output_config={"effort": "medium",
+                           "format": {"type": "json_schema",
+                                      "schema": AI_SCHEMA}},
+            messages=[{"role": "user", "content":
+                       AI_PROMPT.format(name=name, inst=inst)
+                       + "\n\n" + "\n\n".join(docs)}],
+        )
+        if resp.stop_reason == "refusal":
+            log("[대장] AI가 응답을 거절함 → 규칙 기반 결과 사용")
+            return None
+        text = next((b.text for b in resp.content if b.type == "text"), "")
+        info = json.loads(text)
+        u = resp.usage
+        log(f"[대장] AI 추출 완료 ({name[:20]}): 입력 {u.input_tokens:,} / "
+            f"출력 {u.output_tokens:,} 토큰")
+        return info
+    except Exception as e:
+        log(f"[대장] AI 추출 실패 ({name[:20]}): {str(e)[:200]}")
+        return None
+
+
 def _region_keywords(g, region):
     kws = list(g["RGN_NAME_KEYWORDS"].get(region, [region]))
     kws += [k for k in g["INSTT_KEYWORDS"].get(region, []) if k not in kws]
@@ -124,17 +246,34 @@ def find_targets(g, date_from, date_to, region, task="공사", log=print):
     log(f"[대장] 전국 공고 {len(latest)}건 중 {region} 현장 "
         f"50억 이상 {len(targets)}건, 40~50억 {len(near)}건")
 
-    use_ai = bool(os.environ.get("ANTHROPIC_API_KEY"))
-
     def detail(total, prc, it):
         no = str(it.get("bidNtceNo", ""))
         name = it.get("bidNtceNm", "")
+        inst = it.get("dminsttNm", "") or it.get("ntceInsttNm", "")
         w = g["winner_of"](g["fetch_openg"](no, task) or {})
+        # ① AI가 첨부를 통째로 읽어 정리 (키가 있을 때)
+        ai = ai_detail(g, it, name, inst, log)
+        # ② 규칙 기반 (AI가 없거나 실패했을 때의 기본값)
         phone, ctx, src, dept, person, via = g["scan_attachments"](
-            it, 4, use_ai, name)
+            it, 4, False, name)
         dept = (f"{dept} {person}".strip() if (dept or person)
                 else g["dept_of"](ctx))
+        overview, summary, others, how = None, "", [], "규칙"
+        if ai:
+            how = "AI"
+            p = ai.get("실무담당") or {}
+            if str(p.get("전화", "")).strip():
+                phone = p["전화"].strip()
+                dept = f"{p.get('부서', '')} {p.get('성명', '')}".strip()
+                ctx = p.get("근거", "")
+            summary = ai.get("공사요약", "").strip()
+            overview = [f"{k}: {ai[k].strip()}"
+                        for k in ("공사위치", "공사기간", "주요규모")
+                        if str(ai.get(k, "")).strip()]
+            others = [o for o in ai.get("기타연락처", [])
+                      if str(o.get("전화", "")).strip()][:3]
         return {
+            "추출방식": how, "공사요약": summary, "기타연락처": others,
             "공고번호": no, "공사명": name,
             "발주기관": it.get("dminsttNm", "") or it.get("ntceInsttNm", ""),
             "공고기관": it.get("ntceInsttNm", ""),
@@ -146,7 +285,7 @@ def find_targets(g, date_from, date_to, region, task="공사", log=print):
             "실무담당": dept, "실무전화": phone, "근거": ctx,
             "계약담당": it.get("ntceInsttOfclNm", ""),
             "계약전화": it.get("ntceInsttOfclTelNo", ""),
-            "개요": _overview(g, it),
+            "개요": overview if overview else _overview(g, it),
             "URL": it.get("bidNtceDtlUrl") or it.get("bidNtceUrl") or "",
         }
 
@@ -176,8 +315,10 @@ def mail_section(targets, near, date_from, date_to):
     if not targets:
         lines.append("  오늘은 대상 공사가 없습니다.")
     for i, t in enumerate(targets, 1):
+        lines += [f"[{i}] {t['공사명']}"]
+        if t.get("공사요약"):
+            lines.append(f"  ▶ {t['공사요약']}")
         lines += [
-            f"[{i}] {t['공사명']}",
             f"  - 발주기관: {t['발주기관']}",
             f"  - 현장/공종: {t['현장'] or '-'} / {t['공종'] or '-'}",
             f"  - 금액: 추정가격 {_uk(t['추정가격'])} "
@@ -189,6 +330,11 @@ def mail_section(targets, near, date_from, date_to):
             f"{t['실무전화'] or '(공고문에서 못 찾음)'}",
             f"  - 계약담당: {t['계약담당'] or '-'} {t['계약전화'] or ''}",
         ]
+        for o in t.get("기타연락처", []):
+            lines.append(f"  - {o.get('구분', '기타')}: {o.get('부서', '')} "
+                         f"{o.get('성명', '')} {o.get('전화', '')}".rstrip())
+        if t.get("추출방식") == "AI" and t.get("근거"):
+            lines.append(f"  - (실무담당 근거: {str(t['근거'])[:100]})")
         for o in t["개요"]:
             lines.append(f"  - {o}")
         lines += [f"  - 공고: {t['URL']}", ""]
@@ -212,6 +358,10 @@ def telegram_messages(targets, near, date_from, date_to):
         lines = [
             "🏗 <b>안전보건대장 대상 공사</b>",
             f"<b>{_esc(t['공사명'])}</b>",
+        ]
+        if t.get("공사요약"):
+            lines.append(f"<i>{_esc(t['공사요약'])}</i>")
+        lines += [
             "",
             f"🏢 발주: {_esc(t['발주기관'])}",
             f"📍 현장: {_esc(t['현장'] or '-')} · {_esc(t['공종'] or '-')}",
@@ -227,6 +377,10 @@ def telegram_messages(targets, near, date_from, date_to):
             f"☎ 계약담당: {_esc(t['계약담당'] or '-')} "
             f"{_esc(t['계약전화'] or '')}",
         ]
+        for o in t.get("기타연락처", []):
+            lines.append(f"☎ {_esc(o.get('구분', '기타'))}: "
+                         f"{_esc(o.get('부서', ''))} {_esc(o.get('성명', ''))} "
+                         f"{_esc(o.get('전화', ''))}".rstrip())
         if t["개요"]:
             lines.append("")
             lines += [f"• {_esc(o)}" for o in t["개요"]]
