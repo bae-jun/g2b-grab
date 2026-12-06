@@ -9,6 +9,8 @@
   const won = n => Math.round(n || 0).toLocaleString("ko-KR");
   const num = v => Number(String(v ?? "").replace(/[^\d.-]/g, "")) || 0;
   const YT_URL = "https://www.youtube.com/@알쓸안전";
+  const SITE = "https://bae-jun.github.io/g2b-grab/";
+  const REPO = "bae-jun/g2b-grab";
   const BLOG_URL = "https://blog.naver.com/07safety";
   const YT_MSG = "현장에서 바로 쓰는 안전 지식을 영상과 글로 전합니다\n안전보건대장·위험성평가 등 발주자 실무 내용 수록\nQR코드를 찍으면 채널로 바로 연결됩니다";
   const today = () => new Date().toLocaleDateString("sv-SE");
@@ -57,7 +59,14 @@
   .qact { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 14px; background: var(--card); border-top: 1px solid var(--line); z-index: 51; max-width: 640px; margin: 0 auto; }
   .qact button { flex: 1; padding: 12px 0; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid var(--ok); }
   .qact .pdf { background: var(--card); color: var(--ok); }
-  .qact .mail { background: var(--ok); color: #fff; }
+  .qact .mail { background: var(--card); color: var(--ok); }
+  .qact .send { background: var(--ok); color: #fff; flex: 1.3; }
+  .qact button:disabled { opacity: .6; }
+  .qstat { margin-top: 12px; padding: 10px 12px; border-radius: 10px; font-size: 14px; line-height: 1.5; }
+  .qstat.wait { background: #eff6ff; color: #1e40af; }
+  .qstat.ok { background: #ecfdf3; color: #166534; font-weight: 700; }
+  .qstat.err { background: #fef2f2; color: #b91c1c; }
+  .qsent { font-size: 12px; color: var(--sub); margin-top: 4px; }
   .qbtn { margin-top: 8px; width: 100%; padding: 9px 0; border: 1px solid var(--ok); border-radius: 9px; background: none; color: var(--ok); font-size: 14px; cursor: pointer; }
   #qprint { display: none; }
   @media print {
@@ -159,6 +168,7 @@
         ${sup.seal ? `<img src="${sup.seal}" style="width:48px;height:48px;margin-top:6px"> <button type="button" class="qadd" style="width:auto;padding:4px 10px" data-noseal>도장 지우기</button>` : ""}
         <label><input type="checkbox" data-yt ${sup.ytOff ? "" : "checked"} style="width:auto;vertical-align:-2px"> 견적서에 '알쓸안전' 유튜브·블로그 안내(QR) 넣기</label>
         <label>채널 안내 문구</label><textarea data-s="ytMsg" rows="3" placeholder="한 줄에 한 항목씩">${esc(sup.ytMsg ?? YT_MSG)}</textarea>
+        <label>바로 발송 키 (처음 한 번만, 이 휴대폰에만 저장)</label><input type="password" data-s="ghKey" autocomplete="off" placeholder="github_pat_..." value="${esc(sup.ghKey)}">
         <label>기본 비고 문구 (견적서마다 자동으로 들어감)</label><textarea data-s="note" rows="2">${esc(sup.note)}</textarea>
       </details>
 
@@ -185,7 +195,9 @@
       <label>유효기간</label><input data-q="valid" value="${esc(q.valid)}">
       <label>비고</label><textarea data-q="note" rows="3">${esc(q.note)}</textarea>
 
-      <div class="qact"><button type="button" class="pdf" data-pdf>미리보기·PDF 저장</button><button type="button" class="mail" data-mail>✉ 메일 보내기</button></div>
+      <div id="qstat"></div>
+      ${(cur.marks[cur.no] || {}).sent ? `<div class="qsent">보낸 기록: ${(cur.marks[cur.no].sent || []).map(x => esc(x.d + " → " + x.to)).join(", ")}</div>` : ""}
+      <div class="qact"><button type="button" class="pdf" data-pdf>PDF 저장</button><button type="button" class="mail" data-mail>메일 앱</button><button type="button" class="send" data-send>📨 바로 발송</button></div>
     `;
     drawTotal();
   }
@@ -250,6 +262,7 @@
     if (t.closest("[data-noseal]")) { const sup = load(SKEY, {}); delete sup.seal; save(SKEY, sup); draw(); return; }
     if (t.closest("[data-pdf]")) return printQuote();
     if (t.closest("[data-mail]")) return mailQuote();
+    if (t.closest("[data-send]")) return sendQuote();
   });
   qm.addEventListener("click", e => { if (e.target === qm) close(); });
 
@@ -318,8 +331,7 @@
       .then(() => setTimeout(() => { window.print(); document.title = old; }, 50));
   }
 
-  function mailQuote() {
-    rememberItems();
+  function mailText() {
     const q = cur.q, s = load(SKEY, {}), t = totals(q);
     const lines = q.items.filter(it => it.name).map(it => `- ${it.name} ${it.qty}${it.unit || ""} × ${won(it.price)}원 = ${won(num(it.qty) * num(it.price))}원`);
     const body = [
@@ -337,8 +349,79 @@
       "",
       [s.name, s.ceo, s.tel, s.mail].filter(Boolean).join(" / "),
     ].join("\n");
-    const subj = `[견적서] ${q.title}`;
-    location.href = `mailto:${encodeURIComponent(q.toMail || "")}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+    return { subject: `[견적서] ${q.title}`, body };
+  }
+
+  function mailQuote() {
+    rememberItems();
+    const m = mailText();
+    location.href = `mailto:${encodeURIComponent(cur.q.toMail || "")}?subject=${encodeURIComponent(m.subject)}&body=${encodeURIComponent(m.body)}`;
+  }
+
+  // ---- 바로 발송: GitHub(send_quote.yml)가 PDF를 만들어 메일로 보낸다 ----
+  function stat(cls, html) { const el = document.getElementById("qstat"); if (el) el.innerHTML = `<div class="qstat ${cls}">${html}</div>`; }
+
+  async function gz64(text) {
+    const cs = new Blob([text]).stream().pipeThrough(new CompressionStream("gzip"));
+    const buf = new Uint8Array(await new Response(cs).arrayBuffer());
+    let bin = ""; for (let i = 0; i < buf.length; i += 0x8000) bin += String.fromCharCode.apply(null, buf.subarray(i, i + 0x8000));
+    return btoa(bin);
+  }
+
+  function pdfDoc() {
+    return `<!DOCTYPE html><html lang="ko"><head><meta charset="utf-8"><base href="${SITE}">
+      <style>${css}</style>
+      <style>@page { size: A4; margin: 14mm; } body { margin: 0; }
+        #qprint { display: block !important; font-family: "NanumGothic", "Nanum Gothic", "Malgun Gothic", sans-serif !important; }</style>
+      </head><body><div id="qprint">${sheetHtml()}</div></body></html>`;
+  }
+
+  async function sendQuote() {
+    rememberItems();
+    const q = cur.q, s = load(SKEY, {}), t = totals(q);
+    const to = String(q.toMail || "").trim();
+    if (!/^[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,}([,; ]+[^@\s,;]+@[^@\s,;]+\.[A-Za-z]{2,})*$/.test(to))
+      return stat("err", "‘담당자 이메일’ 칸에 받는 사람 주소를 넣어 주세요.");
+    if (!s.ghKey) { box.querySelector(".qsup").open = true;
+      return stat("err", "‘내 회사 정보’의 <b>바로 발송 키</b>를 먼저 넣어 주세요. (처음 한 번만)"); }
+    if (!s.name) return stat("err", "‘내 회사 정보’의 상호를 넣어 주세요.");
+    if (!t.total) return stat("err", "견적 금액이 0원입니다. 단가를 확인해 주세요.");
+    if (!confirm(`아래 내용으로 바로 보낼까요?\n\n받는 사람: ${to}\n건명: ${q.title}\n합계: ${won(t.total)}원 (부가세 포함)`)) return;
+
+    const btn = box.querySelector("[data-send]"); btn.disabled = true;
+    const rid = Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+    const m = mailText();
+    const filename = `견적서_${(q.toOrg || "").replace(/\s+/g, "")}_${q.date}.pdf`;
+    try {
+      stat("wait", "견적서를 보내는 중… (보통 1~2분 걸려요. 이 창을 닫아도 발송은 계속됩니다)");
+      const payload = await gz64(JSON.stringify({ to, subject: m.subject, body: m.body, html: pdfDoc(), filename,
+        from_name: s.name || "", reply_to: s.mail || "" }));
+      if (payload.length > 60000) throw new Error("견적서가 너무 큽니다. 도장 이미지를 작은 파일로 바꿔 주세요.");
+      const H = { Authorization: `Bearer ${s.ghKey}`, Accept: "application/vnd.github+json" };
+      const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/send_quote.yml/dispatches`, {
+        method: "POST", headers: H, body: JSON.stringify({ ref: "main", inputs: { payload, rid } }) });
+      if (r.status === 401 || r.status === 403 || r.status === 404) throw new Error("바로 발송 키가 맞지 않거나 만료됐어요. 키를 다시 확인해 주세요.");
+      if (!r.ok) throw new Error(`발송 요청 실패 (${r.status})`);
+
+      const until = Date.now() + 5 * 60e3;
+      let run = null;
+      while (Date.now() < until) {
+        await new Promise(res => setTimeout(res, 6000));
+        const lr = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/send_quote.yml/runs?per_page=10`, { headers: H, cache: "no-store" });
+        if (!lr.ok) continue;
+        run = ((await lr.json()).workflow_runs || []).find(x => (x.display_title || "").includes(rid));
+        if (run && run.status === "completed") break;
+      }
+      if (!run || run.status !== "completed") throw new Error("발송 확인이 늦어지고 있어요. 잠시 뒤 내 메일함 ‘보낸 기록(숨은참조)’을 확인해 주세요.");
+      if (run.conclusion !== "success") throw new Error("발송에 실패했어요. 받는 주소를 확인하고 다시 시도해 주세요.");
+
+      const mk = cur.marks[cur.no] = cur.marks[cur.no] || {};
+      (mk.sent = mk.sent || []).push({ to, d: new Date().toLocaleString("sv-SE").slice(0, 16) });
+      mk.quote = cur.q; cur.save();
+      stat("ok", `✅ ${esc(to)} 로 견적서를 보냈어요. 내 메일함에도 같은 메일이 숨은참조로 들어갑니다.`);
+    } catch (e) {
+      stat("err", esc(e.message || e));
+    } finally { btn.disabled = false; }
   }
 
   function close() { qm.hidden = true; document.body.style.overflow = ""; if (cur && cur.onClose) cur.onClose(); }

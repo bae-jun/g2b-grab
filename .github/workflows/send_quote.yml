@@ -1,0 +1,43 @@
+name: send quote
+# 대시보드의 '바로 발송' 버튼이 실행한다. 받는 사람·내용은 로그에 남기지 않는다.
+run-name: 견적 발송 ${{ inputs.rid }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      payload:
+        description: '대시보드가 보내는 견적 데이터 (압축)'
+        required: true
+      rid:
+        description: '요청 번호'
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: send-quote
+  cancel-in-progress: false
+
+jobs:
+  send:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      SMTP_HOST: ${{ secrets.SMTP_HOST }}
+      SMTP_PORT: ${{ secrets.SMTP_PORT }}
+      SMTP_USER: ${{ secrets.SMTP_USER }}
+      SMTP_PASS: ${{ secrets.SMTP_PASS }}
+      QUOTE_SMTP_HOST: ${{ secrets.QUOTE_SMTP_HOST }}
+      QUOTE_SMTP_PORT: ${{ secrets.QUOTE_SMTP_PORT }}
+      QUOTE_SMTP_USER: ${{ secrets.QUOTE_SMTP_USER }}
+      QUOTE_SMTP_PASS: ${{ secrets.QUOTE_SMTP_PASS }}
+      QUOTE_BCC: ${{ secrets.QUOTE_BCC }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: send_quote.py
+      - name: 한글 글꼴
+        run: sudo apt-get install -y -qq fonts-nanum > /dev/null 2>&1 || true
+      - name: PDF 만들고 메일 보내기
+        run: python3 send_quote.py
