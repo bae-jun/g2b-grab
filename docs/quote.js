@@ -11,6 +11,7 @@
   const YT_URL = "https://www.youtube.com/@알쓸안전";
   const SITE = "https://bae-jun.github.io/g2b-grab/";
   const REPO = "bae-jun/g2b-grab";
+  const YT_LINK = "https://www.youtube.com/@" + encodeURIComponent("알쓸안전");
   const BLOG_URL = "https://blog.naver.com/07safety";
   const YT_MSG = "현장에서 바로 쓰는 안전 지식을 영상과 글로 전합니다\n안전보건대장·위험성평가 등 발주자 실무 내용 수록\nQR코드를 찍으면 채널로 바로 연결됩니다";
   const today = () => new Date().toLocaleDateString("sv-SE");
@@ -195,6 +196,15 @@
       <label>유효기간</label><input data-q="valid" value="${esc(q.valid)}">
       <label>비고</label><textarea data-q="note" rows="3">${esc(q.note)}</textarea>
 
+      <h3>✉ 메일 문구 <small style="font-weight:400">(보낼 메일에 그대로 들어가요. 자유롭게 고치세요)</small></h3>
+      <label>제목</label><input data-m="subj" value="${esc(mailText().subject)}">
+      <label>본문</label><textarea data-m="body" rows="14">${esc(mailText().body)}</textarea>
+      <div style="display:flex;gap:6px;margin-top:6px">
+        <button type="button" class="qadd" style="flex:1" data-mreset>처음 문구로 되돌리기</button>
+        <button type="button" class="qadd" style="flex:1" data-msave>이 문구를 다음 견적에도 쓰기</button>
+      </div>
+      <div id="qmnote" style="font-size:12px;color:var(--sub);margin-top:4px"></div>
+
       <div id="qstat"></div>
       ${(cur.marks[cur.no] || {}).sent ? `<div class="qsent">보낸 기록: ${(cur.marks[cur.no].sent || []).map(x => esc(x.d + " → " + x.to)).join(", ")}</div>` : ""}
       <div class="qact"><button type="button" class="pdf" data-pdf>PDF 저장</button><button type="button" class="mail" data-mail>메일 앱</button><button type="button" class="send" data-send>📨 바로 발송</button></div>
@@ -219,8 +229,15 @@
 
   box.addEventListener("input", e => {
     const el = e.target, sup = load(SKEY, {});
-    if (el.dataset.s) { sup[el.dataset.s] = el.value; save(SKEY, sup); return; }
-    if (el.dataset.q) { cur.q[el.dataset.q] = el.value; if (el.dataset.q === "vat") drawTotal(); persist(); return; }
+    if (el.dataset.m) {
+      cur.q.mailEdited = true;
+      cur.q[el.dataset.m === "subj" ? "mailSubj" : "mailBody"] = el.value;
+      if (el.dataset.m === "subj") cur.q.mailBody = box.querySelector('[data-m="body"]').value;
+      else cur.q.mailSubj = box.querySelector('[data-m="subj"]').value;
+      persist(); return;
+    }
+    if (el.dataset.s) { sup[el.dataset.s] = el.value; save(SKEY, sup); syncMail(); return; }
+    if (el.dataset.q) { cur.q[el.dataset.q] = el.value; if (el.dataset.q === "vat") drawTotal(); persist(); syncMail(); return; }
     const wrap = el.closest(".qitem");
     if (wrap && el.dataset.k) {
       const it = cur.q.items[+wrap.dataset.i];
@@ -232,7 +249,7 @@
           wrap.querySelector('[data-k="price"]').value = won(p.price); wrap.querySelector('[data-k="unit"]').value = it.unit; }
       }
       wrap.querySelector("[data-amt]").textContent = won(num(it.qty) * num(it.price)) + "원";
-      drawTotal(); persist();
+      drawTotal(); persist(); syncMail();
     }
   });
   box.addEventListener("change", e => {
@@ -263,6 +280,20 @@
     if (t.closest("[data-pdf]")) return printQuote();
     if (t.closest("[data-mail]")) return mailQuote();
     if (t.closest("[data-send]")) return sendQuote();
+    if (t.closest("[data-mreset]")) {
+      cur.q.mailEdited = false; delete cur.q.mailSubj; delete cur.q.mailBody; persist(); syncMail();
+      document.getElementById("qmnote").textContent = "기본 문구로 되돌렸어요.";
+      return;
+    }
+    if (t.closest("[data-msave]")) {
+      const sup = load(SKEY, {});
+      sup.mailSubj = toTemplate(box.querySelector('[data-m="subj"]').value);
+      sup.mailBody = toTemplate(box.querySelector('[data-m="body"]').value);
+      save(SKEY, sup);
+      cur.q.mailEdited = false; delete cur.q.mailSubj; delete cur.q.mailBody; persist(); syncMail();
+      document.getElementById("qmnote").textContent = "저장했어요. 다음 견적부터 이 문구로 시작합니다. (담당자·금액 같은 값은 견적마다 자동으로 바뀌어요)";
+      return;
+    }
   });
   qm.addEventListener("click", e => { if (e.target === qm) close(); });
 
@@ -331,25 +362,72 @@
       .then(() => setTimeout(() => { window.print(); document.title = old; }, 50));
   }
 
-  function mailText() {
+  // 메일 문구 양식. {담당자} 같은 칸은 보낼 때 실제 값으로 바뀐다.
+  const TPL_SUBJ = "[견적서] {건명}";
+  const TPL_BODY = [
+    "{담당자}님, 안녕하세요. {상호} {대표자}입니다.",
+    "",
+    "「{건명}」 견적서를 보내드립니다.",
+    "",
+    "{견적내역}",
+    "공급가액 {공급가액}원 / 부가세 {부가세}",
+    "합계 {합계}원 (부가세 포함)",
+    "",
+    "견적서 원본은 첨부 파일을 확인해 주세요.",
+    "궁금하신 점은 편하게 연락 주십시오.",
+    "{채널안내}",
+    "",
+    "{상호} / {대표자} / {전화} / {메일}",
+  ].join("\n");
+  const TPL_KEYS = "담당자·기관·건명·상호·대표자·견적내역·공급가액·부가세·합계·전화·메일·채널안내";
+
+  function personName(v) {      // "경상남도창녕교육지원청 김찬욱" → "김찬욱"
+    const w = String(v || "").trim().split(/\s+/).filter(Boolean);
+    const last = w.length ? w[w.length - 1].replace(/님$/, "") : "";
+    // 부서 이름(건축과·계약팀 등)이면 사람 이름이 아니므로 비워서 "담당자님"으로
+    if (!/^[가-힣]{2,4}$/.test(last) || /(과|팀|실|청|부|처|소|국|단|원|센터|사업소|지원청)$/.test(last)) return "";
+    return last;
+  }
+  function vals() {
     const q = cur.q, s = load(SKEY, {}), t = totals(q);
-    const lines = q.items.filter(it => it.name).map(it => `- ${it.name} ${it.qty}${it.unit || ""} × ${won(it.price)}원 = ${won(num(it.qty) * num(it.price))}원`);
-    const body = [
-      `${q.toName ? q.toName + "님, " : ""}안녕하세요. ${s.name || ""} ${s.ceo || ""}입니다.`,
-      "",
-      `「${q.title}」 견적서를 보내드립니다.`,
-      "",
-      ...lines,
-      `공급가액 ${won(t.supply)}원 / 부가세 ${q.vat === "포함" ? "포함" : won(t.vat) + "원"}`,
-      `합계 ${won(t.total)}원 (부가세 포함)`,
-      "",
-      "견적서 원본은 첨부 파일을 확인해 주세요.",
-      "궁금하신 점은 편하게 연락 주십시오.",
-      ...(s.ytOff ? [] : ["", "'알쓸안전'에서 현장 안전 지식을 전하고 있습니다.", `유튜브: ${YT_URL}`, `블로그: ${BLOG_URL}`]),
-      "",
-      [s.name, s.ceo, s.tel, s.mail].filter(Boolean).join(" / "),
-    ].join("\n");
-    return { subject: `[견적서] ${q.title}`, body };
+    return {
+      "담당자": personName(q.toName) || "담당자",
+      "기관": q.toOrg || "", "건명": q.title || "", "상호": s.name || "", "대표자": s.ceo || "",
+      "견적내역": q.items.filter(it => it.name).map(it => `- ${it.name} ${it.qty}${it.unit || ""} × ${won(it.price)}원 = ${won(num(it.qty) * num(it.price))}원`).join("\n"),
+      "공급가액": won(t.supply), "부가세": q.vat === "포함" ? "포함" : won(t.vat) + "원", "합계": won(t.total),
+      "전화": s.tel || "", "메일": s.mail || "",
+      "채널안내": s.ytOff ? "" : `\n'알쓸안전'에서 현장 안전 지식을 전하고 있습니다.\n유튜브: ${YT_LINK}\n블로그: ${BLOG_URL}`,
+    };
+  }
+  function fill(tpl) {
+    const v = vals();
+    return tpl.replace(/\{([^{}]+)\}/g, (m, k) => (k in v ? v[k] : m))
+              .replace(/ \/ (?= \/|$)/gm, "").replace(/\n{3,}/g, "\n\n").trim();
+  }
+  function tplSubj() { return load(SKEY, {}).mailSubj || TPL_SUBJ; }
+  function tplBody() { return load(SKEY, {}).mailBody || TPL_BODY; }
+  // 이번 견적에서 고친 문구가 있으면 그것, 없으면 양식으로 만든 문구
+  function mailText() {
+    const q = cur.q;
+    return q.mailEdited ? { subject: q.mailSubj || fill(tplSubj()), body: q.mailBody || fill(tplBody()) }
+                        : { subject: fill(tplSubj()), body: fill(tplBody()) };
+  }
+  // 고친 문구를 다음 견적에도 쓰도록 실제 값 → {칸} 으로 되돌려 저장
+  function toTemplate(text) {
+    const v = vals();
+    const pairs = Object.entries(v).filter(([k, x]) => x && String(x).trim().length >= 2)
+      .sort((a, b) => String(b[1]).length - String(a[1]).length);
+    let out = text;
+    const reEsc = t => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    // 숫자 일부만 바뀌지 않게 (예: 330,000 안의 30,000) 앞뒤가 숫자·쉼표가 아닐 때만 바꿈
+    for (const [k, x] of pairs) out = out.replace(new RegExp(`(?<![\\d,])${reEsc(String(x).trim())}(?![\\d,])`, "g"), `{${k}}`);
+    return out;
+  }
+  function syncMail() {      // 양식 모드일 때 금액·품목이 바뀌면 메일 미리보기도 바꿈
+    if (cur.q.mailEdited) return;
+    const m = mailText(), sj = box.querySelector('[data-m="subj"]'), bd = box.querySelector('[data-m="body"]');
+    if (sj && document.activeElement !== sj) sj.value = m.subject;
+    if (bd && document.activeElement !== bd) bd.value = m.body;
   }
 
   function mailQuote() {
