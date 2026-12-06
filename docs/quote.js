@@ -70,6 +70,15 @@
   .qsent { font-size: 12px; color: var(--sub); margin-top: 4px; }
   .qbtn { margin-top: 8px; width: 100%; padding: 9px 0; border: 1px solid var(--ok); border-radius: 9px; background: none; color: var(--ok); font-size: 14px; cursor: pointer; }
   #qprint { display: none; }
+  .qpv { position: fixed; inset: 0; z-index: 60; background: #6b7280; overflow: auto; }
+  .qpv[hidden] { display: none; }
+  .qpv .bar { position: sticky; top: 0; z-index: 2; display: flex; gap: 8px; padding: 10px 12px; background: #1f2937; }
+  .qpv .bar button { padding: 9px 14px; border-radius: 9px; font-size: 14px; font-weight: 700; cursor: pointer; border: 1px solid #fff; background: none; color: #fff; }
+  .qpv .bar .sp { flex: 1; }
+  .qpv .bar .go { background: var(--ok); border-color: var(--ok); }
+  .qpv .wrap { padding: 14px 0 40px; }
+  .qpv .paper { width: 794px; background: #fff; color: #000; padding: 53px; box-shadow: 0 4px 18px rgba(0,0,0,.35); transform-origin: top left;
+                font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
   @media print {
     @page { size: A4; margin: 14mm; }
     body > *:not(#qprint) { display: none !important; }
@@ -108,7 +117,31 @@
   .qs .note { margin-top: 10px; white-space: pre-line; border: 1px solid #333; padding: 8px; min-height: 50px; }
   `;
   document.head.insertAdjacentHTML("beforeend", `<style>${css}</style>`);
-  document.body.insertAdjacentHTML("beforeend", `<div class="qm" id="qm" hidden><div class="qbox" id="qbox"></div></div><div id="qprint"></div>`);
+  document.body.insertAdjacentHTML("beforeend", `<div class="qm" id="qm" hidden><div class="qbox" id="qbox"></div></div><div id="qprint"></div>
+    <div class="qpv" id="qpv" hidden><div class="bar"><button type="button" data-pvclose>← 돌아가기</button><span class="sp"></span>
+      <button type="button" data-pvpdf>PDF 저장</button><button type="button" class="go" data-pvsend>📨 바로 발송</button></div>
+      <div class="wrap"><div class="paper" id="qpaper"></div></div></div>`);
+  const pv = document.getElementById("qpv");
+  // 화면 폭에 맞춰 A4 견적서를 줄여서 보여준다
+  function fitPreview() {
+    const paper = document.getElementById("qpaper"), wrap = paper.parentElement;
+    const k = Math.min(1, (window.innerWidth - 16) / 794);
+    paper.style.transform = `scale(${k})`;
+    paper.style.marginLeft = Math.max(8, (window.innerWidth - 794 * k) / 2) + "px";
+    wrap.style.height = (paper.offsetHeight * k + 60) + "px";
+  }
+  function showPreview() {
+    rememberItems();
+    document.getElementById("qpaper").innerHTML = sheetHtml();
+    pv.hidden = false; pv.scrollTop = 0; fitPreview();
+    document.querySelectorAll("#qpaper img").forEach(i => i.complete || (i.onload = fitPreview));
+  }
+  window.addEventListener("resize", () => { if (!pv.hidden) fitPreview(); });
+  pv.addEventListener("click", e => {
+    if (e.target.closest("[data-pvclose]")) pv.hidden = true;
+    else if (e.target.closest("[data-pvpdf]")) printQuote();
+    else if (e.target.closest("[data-pvsend]")) { pv.hidden = true; sendQuote(); }
+  });
 
   const qm = document.getElementById("qm"), box = document.getElementById("qbox");
   let cur = null;   // { row, marks, no, q }
@@ -208,7 +241,7 @@
 
       <div id="qstat"></div>
       ${(cur.marks[cur.no] || {}).sent ? `<div class="qsent">보낸 기록: ${(cur.marks[cur.no].sent || []).map(x => esc(x.d + " → " + x.to)).join(", ")}</div>` : ""}
-      <div class="qact"><button type="button" class="pdf" data-pdf>PDF 저장</button><button type="button" class="mail" data-mail>메일 앱</button><button type="button" class="send" data-send>📨 바로 발송</button></div>
+      <div class="qact"><button type="button" class="pdf" data-preview>👁 미리보기</button><button type="button" class="mail" data-mail>메일 앱</button><button type="button" class="send" data-send>📨 바로 발송</button></div>
     `;
     drawTotal();
   }
@@ -279,6 +312,7 @@
     if (t.dataset.del !== undefined) { cur.q.items.splice(+t.dataset.del, 1); if (!cur.q.items.length) cur.q.items.push({ name: "", unit: "식", qty: 1, price: 0 }); persist(); draw(); return; }
     if (t.closest("[data-noseal]")) { const sup = load(SKEY, {}); delete sup.seal; save(SKEY, sup); draw(); return; }
     if (t.closest("[data-pdf]")) return printQuote();
+    if (t.closest("[data-preview]")) return showPreview();
     if (t.closest("[data-mail]")) return mailQuote();
     if (t.closest("[data-send]")) return sendQuote();
     if (t.closest("[data-mreset]")) {
