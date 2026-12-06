@@ -1,0 +1,321 @@
+// 견적서 작성기: 품목·수량·단가만 넣으면 견적서(A4)를 만들고, PDF 저장·메일 작성까지 돕는다.
+// 모든 내용은 이 기기 브라우저(localStorage)에만 저장된다.
+(function () {
+  const SKEY = "ledger-supplier-v1";   // 공급자(내 회사) 정보
+  const IKEY = "ledger-items-v1";      // 전에 쓴 품목·단가 (자동완성)
+  const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+  const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (e) { return d; } };
+  const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+  const won = n => Math.round(n || 0).toLocaleString("ko-KR");
+  const num = v => Number(String(v ?? "").replace(/[^\d.-]/g, "")) || 0;
+  const today = () => new Date().toLocaleDateString("sv-SE");
+
+  // 12,345,000 → "일천이백삼십사만오천"
+  function hangulWon(n) {
+    n = Math.round(n);
+    if (!n) return "영";
+    const d = ["", "일", "이", "삼", "사", "오", "육", "칠", "팔", "구"], u = ["", "십", "백", "천"], big = ["", "만", "억", "조"];
+    let out = "", g = 0;
+    while (n > 0) {
+      const part = n % 10000; n = Math.floor(n / 10000);
+      if (part) {
+        let s = "", p = part, i = 0;
+        while (p > 0) { const x = p % 10; if (x) s = d[x] + u[i] + s; p = Math.floor(p / 10); i++; }
+        out = s + big[g] + out;
+      }
+      g++;
+    }
+    return out;
+  }
+
+  const css = `
+  .qm { position: fixed; inset: 0; z-index: 50; background: rgba(0,0,0,.45); display: flex; justify-content: center; align-items: flex-start; overflow-y: auto; }
+  .qm[hidden] { display: none; }
+  .qbox { background: var(--card); color: var(--ink); width: 100%; max-width: 640px; min-height: 100%; padding: 14px 14px 90px; }
+  @media (min-width: 680px) { .qbox { margin: 24px 0; min-height: 0; border-radius: 14px; } }
+  .qbox h2 { font-size: 18px; margin: 0 0 4px; display: flex; justify-content: space-between; align-items: center; }
+  .qbox h2 button { border: 0; background: none; font-size: 22px; color: var(--sub); cursor: pointer; }
+  .qbox h3 { font-size: 14px; margin: 16px 0 6px; color: var(--sub); }
+  .qbox label { display: block; font-size: 12px; color: var(--sub); margin-top: 6px; }
+  .qbox input, .qbox textarea, .qbox select { width: 100%; padding: 8px 9px; border: 1px solid var(--line); border-radius: 8px;
+     background: var(--bg); color: var(--ink); font: inherit; font-size: 15px; }
+  .qgrid { display: grid; grid-template-columns: 1fr 1fr; gap: 0 8px; }
+  .qsup summary { cursor: pointer; font-size: 14px; color: var(--accent); margin-top: 10px; }
+  .qitem { border: 1px solid var(--line); border-radius: 10px; padding: 8px; margin: 6px 0; position: relative; }
+  .qitem .row { display: grid; grid-template-columns: 1fr 70px 56px; gap: 6px; }
+  .qitem .row2 { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; align-items: center; }
+  .qitem .amt { text-align: right; font-weight: 700; }
+  .qitem .del { position: absolute; top: -8px; right: -6px; width: 24px; height: 24px; border-radius: 50%; border: 1px solid var(--line);
+     background: var(--card); color: var(--sub); cursor: pointer; line-height: 20px; }
+  .qadd { width: 100%; padding: 9px; border: 1px dashed var(--accent); border-radius: 10px; background: none; color: var(--accent); font-size: 14px; cursor: pointer; }
+  .qtot { margin-top: 12px; padding: 10px 12px; border-radius: 10px; background: var(--bg); font-size: 14px; }
+  .qtot div { display: flex; justify-content: space-between; }
+  .qtot .sum { font-size: 17px; font-weight: 700; margin-top: 4px; }
+  .qact { position: fixed; left: 0; right: 0; bottom: 0; display: flex; gap: 8px; padding: 10px 14px; background: var(--card); border-top: 1px solid var(--line); z-index: 51; max-width: 640px; margin: 0 auto; }
+  .qact button { flex: 1; padding: 12px 0; border-radius: 10px; font-size: 15px; font-weight: 700; cursor: pointer; border: 1px solid var(--ok); }
+  .qact .pdf { background: var(--card); color: var(--ok); }
+  .qact .mail { background: var(--ok); color: #fff; }
+  .qbtn { margin-top: 8px; width: 100%; padding: 9px 0; border: 1px solid var(--ok); border-radius: 9px; background: none; color: var(--ok); font-size: 14px; cursor: pointer; }
+  #qprint { display: none; }
+  @media print {
+    @page { size: A4; margin: 14mm; }
+    body > *:not(#qprint) { display: none !important; }
+    #qprint { display: block !important; color: #000; background: #fff; font-family: "Malgun Gothic", "Apple SD Gothic Neo", sans-serif; }
+  }
+  .qs { font-size: 12.5px; color: #000; }
+  .qs h1 { text-align: center; font-size: 30px; letter-spacing: 18px; margin: 0 0 16px; }
+  .qs table { width: 100%; border-collapse: collapse; }
+  .qs td, .qs th { border: 1px solid #333; padding: 5px 6px; }
+  .qs th { background: #eef1f5; font-weight: 600; }
+  .qs .head { display: grid; grid-template-columns: 1fr 1.25fr; gap: 12px; align-items: start; }
+  .qs .to { font-size: 14px; line-height: 1.9; }
+  .qs .to b { font-size: 17px; }
+  .qs .sup th { width: 16%; }
+  .qs .seal { position: relative; }
+  .qs .seal img { position: absolute; right: 2px; top: -10px; width: 46px; height: 46px; opacity: .85; }
+  .qs .total { margin: 14px 0 10px; border: 2px solid #333; padding: 9px 12px; font-size: 15px; font-weight: 700; display: flex; justify-content: space-between; }
+  .qs .items td { text-align: center; }
+  .qs .items td.l { text-align: left; }
+  .qs .items td.r { text-align: right; }
+  .qs .items tfoot td { font-weight: 700; }
+  .qs .note { margin-top: 10px; white-space: pre-line; border: 1px solid #333; padding: 8px; min-height: 50px; }
+  `;
+  document.head.insertAdjacentHTML("beforeend", `<style>${css}</style>`);
+  document.body.insertAdjacentHTML("beforeend", `<div class="qm" id="qm" hidden><div class="qbox" id="qbox"></div></div><div id="qprint"></div>`);
+
+  const qm = document.getElementById("qm"), box = document.getElementById("qbox");
+  let cur = null;   // { row, marks, no, q }
+
+  function blankQuote(r) {
+    const sup = load(SKEY, {});
+    return {
+      date: today(), valid: "견적일로부터 30일",
+      toOrg: r["발주기관"] || "", toName: r["실무담당"] || "", toMail: "",
+      title: `${r["공사명"] || ""} 안전보건대장 작성`,
+      vat: "별도",
+      items: [{ name: "안전보건대장 작성", spec: "", unit: "식", qty: 1, price: 0, memo: "" }],
+      note: sup.note || "",
+    };
+  }
+
+  function totals(q) {
+    const supply = q.items.reduce((a, it) => a + num(it.qty) * num(it.price), 0);
+    const vat = q.vat === "포함" ? 0 : Math.round(supply * 0.1);
+    return { supply, vat, total: supply + vat };
+  }
+
+  function itemHtml(it, i) {
+    return `<div class="qitem" data-i="${i}">
+      <button type="button" class="del" data-del="${i}" title="삭제">×</button>
+      <div class="row">
+        <input data-k="name" list="qitems" placeholder="품명 (예: 안전보건대장 작성)" value="${esc(it.name)}">
+        <input data-k="qty" inputmode="decimal" placeholder="수량" value="${esc(it.qty)}">
+        <input data-k="unit" placeholder="단위" value="${esc(it.unit)}">
+      </div>
+      <div class="row2">
+        <input data-k="price" inputmode="numeric" placeholder="단가 (원)" value="${it.price ? won(it.price) : ""}">
+        <div class="amt" data-amt>${won(num(it.qty) * num(it.price))}원</div>
+      </div>
+      <div class="row2"><input data-k="spec" placeholder="규격·내용 (선택)" value="${esc(it.spec)}"><input data-k="memo" placeholder="비고 (선택)" value="${esc(it.memo)}"></div>
+    </div>`;
+  }
+
+  function draw() {
+    const q = cur.q, sup = load(SKEY, {}), t = totals(q), past = load(IKEY, {});
+    const supOk = sup.name && sup.ceo;
+    box.innerHTML = `
+      <h2>📄 견적서 작성 <button type="button" data-close>×</button></h2>
+      <div style="font-size:13px;color:var(--sub)">${esc(cur.row["공사명"])}</div>
+
+      <details class="qsup" ${supOk ? "" : "open"}><summary>내 회사 정보 (공급자) ${supOk ? "· " + esc(sup.name) : "— 처음 한 번만 입력"}</summary>
+        <div class="qgrid">
+          <div><label>상호</label><input data-s="name" value="${esc(sup.name)}"></div>
+          <div><label>대표자</label><input data-s="ceo" value="${esc(sup.ceo)}"></div>
+          <div><label>사업자등록번호</label><input data-s="bizno" value="${esc(sup.bizno)}"></div>
+          <div><label>전화</label><input data-s="tel" inputmode="tel" value="${esc(sup.tel)}"></div>
+          <div><label>업태</label><input data-s="biz" value="${esc(sup.biz)}"></div>
+          <div><label>종목</label><input data-s="item" value="${esc(sup.item)}"></div>
+        </div>
+        <label>주소</label><input data-s="addr" value="${esc(sup.addr)}">
+        <label>이메일</label><input data-s="mail" inputmode="email" value="${esc(sup.mail)}">
+        <label>도장 이미지 (선택, 견적서 대표자 옆에 찍힘)</label><input type="file" accept="image/*" data-seal>
+        ${sup.seal ? `<img src="${sup.seal}" style="width:48px;height:48px;margin-top:6px"> <button type="button" class="qadd" style="width:auto;padding:4px 10px" data-noseal>도장 지우기</button>` : ""}
+        <label>기본 비고 문구 (견적서마다 자동으로 들어감)</label><textarea data-s="note" rows="2">${esc(sup.note)}</textarea>
+      </details>
+
+      <h3>받는 곳</h3>
+      <label>기관명</label><input data-q="toOrg" value="${esc(q.toOrg)}">
+      <div class="qgrid">
+        <div><label>담당자</label><input data-q="toName" value="${esc(q.toName)}"></div>
+        <div><label>담당자 이메일</label><input data-q="toMail" inputmode="email" placeholder="통화 때 받은 주소" value="${esc(q.toMail)}"></div>
+      </div>
+      <label>건명</label><input data-q="title" value="${esc(q.title)}">
+      <div class="qgrid">
+        <div><label>견적일</label><input type="date" data-q="date" value="${esc(q.date)}"></div>
+        <div><label>부가세</label><select data-q="vat"><option ${q.vat === "별도" ? "selected" : ""}>별도</option><option ${q.vat === "포함" ? "selected" : ""}>포함</option></select></div>
+      </div>
+
+      <h3>견적 목록</h3>
+      <datalist id="qitems">${Object.keys(past).map(k => `<option value="${esc(k)}">`).join("")}</datalist>
+      <div id="qitemlist">${q.items.map(itemHtml).join("")}</div>
+      <button type="button" class="qadd" data-add>+ 품목 추가</button>
+
+      <div class="qtot" id="qtot"></div>
+
+      <h3>비고</h3>
+      <label>유효기간</label><input data-q="valid" value="${esc(q.valid)}">
+      <label>비고</label><textarea data-q="note" rows="3">${esc(q.note)}</textarea>
+
+      <div class="qact"><button type="button" class="pdf" data-pdf>미리보기·PDF 저장</button><button type="button" class="mail" data-mail>✉ 메일 보내기</button></div>
+    `;
+    drawTotal();
+  }
+
+  function drawTotal() {
+    const q = cur.q, t = totals(q);
+    document.getElementById("qtot").innerHTML = `
+      <div><span>공급가액</span><span>${won(t.supply)}원</span></div>
+      <div><span>부가세 ${q.vat === "포함" ? "(포함)" : "10%"}</span><span>${q.vat === "포함" ? "-" : won(t.vat) + "원"}</span></div>
+      <div class="sum"><span>합계</span><span>${won(t.total)}원</span></div>
+      <div style="color:var(--sub);font-size:12px;margin-top:2px">일금 ${hangulWon(t.total)}원정</div>`;
+  }
+
+  function persist() {
+    cur.marks[cur.no] = cur.marks[cur.no] || {};
+    cur.marks[cur.no].quote = cur.q;
+    cur.save();
+  }
+
+  box.addEventListener("input", e => {
+    const el = e.target, sup = load(SKEY, {});
+    if (el.dataset.s) { sup[el.dataset.s] = el.value; save(SKEY, sup); return; }
+    if (el.dataset.q) { cur.q[el.dataset.q] = el.value; if (el.dataset.q === "vat") drawTotal(); persist(); return; }
+    const wrap = el.closest(".qitem");
+    if (wrap && el.dataset.k) {
+      const it = cur.q.items[+wrap.dataset.i];
+      it[el.dataset.k] = (el.dataset.k === "price" || el.dataset.k === "qty") ? num(el.value) : el.value;
+      if (el.dataset.k === "price") el.value = el.value ? won(num(el.value)) : "";
+      if (el.dataset.k === "name") {           // 전에 쓴 품목이면 단가·단위 채움
+        const p = load(IKEY, {})[el.value];
+        if (p && !it.price) { it.price = p.price; it.unit = it.unit || p.unit;
+          wrap.querySelector('[data-k="price"]').value = won(p.price); wrap.querySelector('[data-k="unit"]').value = it.unit; }
+      }
+      wrap.querySelector("[data-amt]").textContent = won(num(it.qty) * num(it.price)) + "원";
+      drawTotal(); persist();
+    }
+  });
+  box.addEventListener("change", e => {
+    if (e.target.dataset.q === "vat") { cur.q.vat = e.target.value; drawTotal(); persist(); }
+    if (e.target.dataset.seal !== undefined && e.target.files[0]) {
+      const fr = new FileReader();
+      fr.onload = () => {   // 작게 줄여 저장
+        const img = new Image();
+        img.onload = () => {
+          const c = document.createElement("canvas"), s = 160 / Math.max(img.width, img.height);
+          c.width = img.width * s; c.height = img.height * s;
+          c.getContext("2d").drawImage(img, 0, 0, c.width, c.height);
+          const sup = load(SKEY, {}); sup.seal = c.toDataURL("image/png"); save(SKEY, sup); draw();
+        };
+        img.src = fr.result;
+      };
+      fr.readAsDataURL(e.target.files[0]);
+    }
+  });
+  box.addEventListener("click", e => {
+    const t = e.target;
+    if (t.closest("[data-close]")) return close();
+    if (t.closest("[data-add]")) { cur.q.items.push({ name: "", spec: "", unit: "식", qty: 1, price: 0, memo: "" }); persist(); draw();
+      box.querySelector(".qitem:last-child input").focus(); return; }
+    if (t.dataset.del !== undefined) { cur.q.items.splice(+t.dataset.del, 1); if (!cur.q.items.length) cur.q.items.push({ name: "", unit: "식", qty: 1, price: 0 }); persist(); draw(); return; }
+    if (t.closest("[data-noseal]")) { const sup = load(SKEY, {}); delete sup.seal; save(SKEY, sup); draw(); return; }
+    if (t.closest("[data-pdf]")) return printQuote();
+    if (t.closest("[data-mail]")) return mailQuote();
+  });
+  qm.addEventListener("click", e => { if (e.target === qm) close(); });
+
+  function rememberItems() {
+    const past = load(IKEY, {});
+    cur.q.items.forEach(it => { if (it.name && it.price) past[it.name] = { price: it.price, unit: it.unit }; });
+    save(IKEY, past);
+  }
+
+  function sheetHtml() {
+    const q = cur.q, s = load(SKEY, {}), t = totals(q);
+    const rows = q.items.filter(it => it.name || it.price).map((it, i) => `<tr>
+      <td>${i + 1}</td><td class="l">${esc(it.name)}</td><td class="l">${esc(it.spec)}</td>
+      <td>${esc(it.qty)}</td><td>${esc(it.unit)}</td><td class="r">${won(it.price)}</td>
+      <td class="r">${won(num(it.qty) * num(it.price))}</td><td class="l">${esc(it.memo)}</td></tr>`).join("");
+    const pad = Math.max(0, 8 - q.items.length);
+    return `<div class="qs">
+      <h1>견 적 서</h1>
+      <div class="head">
+        <div class="to">
+          <div>견적일 : ${esc(q.date)}</div>
+          <div><b>${esc(q.toOrg)}</b> 귀중</div>
+          ${q.toName ? `<div>담당 : ${esc(q.toName)}</div>` : ""}
+          <div>건명 : ${esc(q.title)}</div>
+          <div style="margin-top:6px">아래와 같이 견적합니다.</div>
+        </div>
+        <table class="sup">
+          <tr><th>등록번호</th><td colspan="3">${esc(s.bizno)}</td></tr>
+          <tr><th>상호</th><td>${esc(s.name)}</td><th>대표자</th><td class="seal">${esc(s.ceo)} (인)${s.seal ? `<img src="${s.seal}">` : ""}</td></tr>
+          <tr><th>주소</th><td colspan="3">${esc(s.addr)}</td></tr>
+          <tr><th>업태</th><td>${esc(s.biz)}</td><th>종목</th><td>${esc(s.item)}</td></tr>
+          <tr><th>전화</th><td>${esc(s.tel)}</td><th>메일</th><td style="font-size:11px">${esc(s.mail)}</td></tr>
+        </table>
+      </div>
+      <div class="total"><span>합계금액 (부가세 포함)</span><span>일금 ${hangulWon(t.total)}원정 (₩${won(t.total)})</span></div>
+      <table class="items">
+        <thead><tr><th style="width:6%">번호</th><th>품명</th><th style="width:17%">규격·내용</th><th style="width:7%">수량</th><th style="width:7%">단위</th><th style="width:13%">단가</th><th style="width:14%">금액</th><th style="width:11%">비고</th></tr></thead>
+        <tbody>${rows}${"<tr><td>&nbsp;</td><td></td><td></td><td></td><td></td><td></td><td></td><td></td></tr>".repeat(pad)}</tbody>
+        <tfoot>
+          <tr><td colspan="6">공급가액</td><td class="r">${won(t.supply)}</td><td></td></tr>
+          <tr><td colspan="6">부가세</td><td class="r">${q.vat === "포함" ? "포함" : won(t.vat)}</td><td></td></tr>
+          <tr><td colspan="6">합계</td><td class="r">${won(t.total)}</td><td></td></tr>
+        </tfoot>
+      </table>
+      <div class="note">유효기간 : ${esc(q.valid)}${q.note ? "\n" + esc(q.note) : ""}</div>
+    </div>`;
+  }
+
+  function printQuote() {
+    rememberItems();
+    document.getElementById("qprint").innerHTML = sheetHtml();
+    const old = document.title;
+    document.title = `견적서_${(cur.q.toOrg || "").replace(/\s+/g, "")}_${cur.q.date}`;   // PDF 파일 이름
+    setTimeout(() => { window.print(); document.title = old; }, 50);
+  }
+
+  function mailQuote() {
+    rememberItems();
+    const q = cur.q, s = load(SKEY, {}), t = totals(q);
+    const lines = q.items.filter(it => it.name).map(it => `- ${it.name} ${it.qty}${it.unit || ""} × ${won(it.price)}원 = ${won(num(it.qty) * num(it.price))}원`);
+    const body = [
+      `${q.toName ? q.toName + "님, " : ""}안녕하세요. ${s.name || ""} ${s.ceo || ""}입니다.`,
+      "",
+      `「${q.title}」 견적서를 보내드립니다.`,
+      "",
+      ...lines,
+      `공급가액 ${won(t.supply)}원 / 부가세 ${q.vat === "포함" ? "포함" : won(t.vat) + "원"}`,
+      `합계 ${won(t.total)}원 (부가세 포함)`,
+      "",
+      "견적서 원본은 첨부 파일을 확인해 주세요.",
+      "궁금하신 점은 편하게 연락 주십시오.",
+      "",
+      [s.name, s.ceo, s.tel, s.mail].filter(Boolean).join(" / "),
+    ].join("\n");
+    const subj = `[견적서] ${q.title}`;
+    location.href = `mailto:${encodeURIComponent(q.toMail || "")}?subject=${encodeURIComponent(subj)}&body=${encodeURIComponent(body)}`;
+  }
+
+  function close() { qm.hidden = true; document.body.style.overflow = ""; if (cur && cur.onClose) cur.onClose(); }
+
+  // index.html에서 부른다: openQuote(행, 표시저장소, 저장함수, 닫힐 때 콜백)
+  window.openQuote = function (row, marks, saveFn, onClose) {
+    const no = row["공고번호"], m = marks[no] || {};
+    cur = { row, marks, no, save: saveFn, onClose, q: m.quote || blankQuote(row) };
+    draw();
+    qm.hidden = false; document.body.style.overflow = "hidden"; qm.scrollTop = 0;
+  };
+  window.hasQuote = (marks, no) => !!((marks[no] || {}).quote);
+})();

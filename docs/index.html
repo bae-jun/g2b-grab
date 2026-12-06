@@ -86,6 +86,12 @@
   .stages button.on .n { background: #fff; color: var(--ok); }
   .chip.st-done { background: #166534; color: #fff; }
   .card.is-done { opacity: .75; }
+  .qask { margin-top: 8px; padding: 10px 12px; border-radius: 10px; background: #ecfdf3; color: #166534; font-size: 14px;
+          display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .qask[hidden] { display: none; }
+  .qask button { margin-left: 6px; padding: 7px 12px; border-radius: 8px; border: 1px solid var(--ok); font-size: 14px; cursor: pointer; }
+  .qask [data-qask="yes"] { background: var(--ok); color: #fff; font-weight: 700; }
+  .qask [data-qask="no"] { background: #fff; color: var(--ok); }
   .memo { width: 100%; margin-top: 8px; padding: 8px 10px; border: 1px solid var(--line); border-radius: 9px;
           background: var(--card); color: var(--ink); font: inherit; font-size: 14px; resize: vertical; min-height: 40px; }
   .empty { text-align: center; color: var(--sub); padding: 40px 0; }
@@ -192,6 +198,9 @@ function card(r, open) {
       <div class="stage-wrap"${st === "made" ? "" : " hidden"}>
         <div class="lbl">수주 진행 단계</div>
         <div class="stages">${stagesHtml(no)}</div>
+        <div class="qask" hidden>견적 작성을 도와드릴까요?
+          <span><button type="button" data-qask="yes">작성하기</button><button type="button" data-qask="no">건너뛰기</button></span></div>
+        <button type="button" class="qbtn" data-quote>📄 ${(marks[no] || {}).quote ? "견적서 열기" : "견적서 작성"}</button>
       </div>
       <textarea class="memo" rows="2" placeholder="메모 (통화 내용, 다음 연락일 등)">${esc((marks[no] || {}).memo || "")}</textarea>
     </div>
@@ -211,6 +220,8 @@ function render() {
 
 // 상태 버튼: 다시 그리지 않고 그 카드만 바꿔서 펼친 상태를 유지한다
 $("#list").addEventListener("click", e => {
+  const qb = e.target.closest("[data-quote]");
+  if (qb) { openQ(qb.closest(".card")); return; }
   const g = e.target.closest(".stages button");
   if (g) {
     const c = g.closest(".card"), no = c.dataset.no, m = marks[no] || {};
@@ -220,8 +231,12 @@ $("#list").addEventListener("click", e => {
     c.querySelector(".stages").innerHTML = stagesHtml(no);
     c.querySelector(".cw").innerHTML = chipHtml(no);
     c.classList.toggle("is-done", m.g === "완료");
+    const ask = c.querySelector(".qask");
+    if (ask) ask.hidden = !(m.g === "견적" && !m.quote);
     return;
   }
+  const qa = e.target.closest("[data-qask]");
+  if (qa) { qa.closest(".qask").hidden = true; if (qa.dataset.qask === "yes") openQ(qa.closest(".card")); return; }
   const b = e.target.closest(".sbtn button"); if (!b) return;
   const c = b.closest(".card"), no = c.dataset.no, k = b.dataset.s;
   const m = marks[no] || {};
@@ -229,22 +244,31 @@ $("#list").addEventListener("click", e => {
   else { m.s = k; m.d = new Date().toLocaleDateString("sv-SE"); }
   if (m.s === "made" && !m.g) { m.g = "견적"; m.gd = m.d; }
   if (m.s !== "made") { delete m.g; delete m.gd; }
-  if (m.s || m.memo) marks[no] = m; else delete marks[no];
+  if (m.s || m.memo || m.quote) marks[no] = m; else delete marks[no];
   saveMarks();
   c.querySelectorAll(".sbtn button").forEach(x => x.classList.toggle("on", x.dataset.s === m.s));
   c.classList.toggle("is-made", m.s === "made"); c.classList.toggle("is-no", m.s === "no");
   c.classList.remove("new");
   c.querySelector(".cw").innerHTML = chipHtml(no);
   c.querySelector(".stage-wrap").hidden = m.s !== "made";
+  c.querySelector(".qask").hidden = !(m.s === "made" && m.g === "견적" && !m.quote);
   c.querySelector(".stages").innerHTML = stagesHtml(no);
   c.classList.toggle("is-done", m.g === "완료");
   $("#s-m").textContent = rows.filter(r => stOf(r["공고번호"]) === "made").length;
 });
+function openQ(c) {
+  const no = c.dataset.no, row = rows.find(r => r["공고번호"] === no);
+  if (!row || !window.openQuote) return;
+  window.openQuote(row, marks, saveMarks, () => {
+    const b = c.querySelector("[data-quote]");
+    if (b) b.textContent = "📄 " + ((marks[no] || {}).quote ? "견적서 열기" : "견적서 작성");
+  });
+}
 $("#list").addEventListener("input", e => {
   if (!e.target.classList.contains("memo")) return;
   const no = e.target.closest(".card").dataset.no;
   const m = marks[no] || {}; m.memo = e.target.value;
-  if (m.s || m.memo) marks[no] = m; else delete marks[no];
+  if (m.s || m.memo || m.quote) marks[no] = m; else delete marks[no];
   saveMarks();
 });
 
@@ -271,5 +295,6 @@ Promise.all([
   render();
 });
 </script>
+<script src="quote.js"></script>
 </body>
 </html>
