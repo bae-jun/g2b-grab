@@ -33,14 +33,22 @@
                  background: var(--card); color: var(--ink); font-size: 14px; cursor: pointer; }
   .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
   main { max-width: 860px; margin: 0 auto; padding: 4px 16px 40px; }
-  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px; margin: 10px 0; }
+  .card { display: block; background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 12px 14px; margin: 8px 0; }
   .card.new { border-left: 4px solid var(--hot); }
   .top { display: flex; justify-content: space-between; gap: 8px; align-items: flex-start; }
   .name { font-weight: 700; font-size: 16px; }
   .badge { flex: none; font-size: 12px; padding: 2px 8px; border-radius: 99px; color: #fff; white-space: nowrap; }
   .b-t { background: var(--hot); } .b-n { background: var(--warn); }
-  .amt { font-size: 18px; font-weight: 700; margin: 6px 0 2px; }
-  .amt small { font-weight: 400; color: var(--sub); font-size: 13px; }
+  .card > summary { list-style: none; cursor: pointer; }
+  .card > summary::-webkit-details-marker { display: none; }
+  .line { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .line .amt { font-size: 18px; font-weight: 700; }
+  .line .area { color: var(--sub); font-size: 14px; flex: 1; }
+  .chev { color: var(--sub); transition: transform .15s; }
+  .card[open] .chev { transform: rotate(180deg); }
+  .body { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
+  .amt2 { font-weight: 700; margin-bottom: 2px; }
+  .amt2 small { font-weight: 400; color: var(--sub); font-size: 13px; }
   .sum { color: var(--sub); margin: 4px 0 8px; }
   dl { display: grid; grid-template-columns: 64px 1fr; gap: 3px 8px; margin: 0; font-size: 14px; }
   dt { color: var(--sub); }
@@ -88,7 +96,7 @@ const telHref = p => "tel:" + String(p).replace(/[^\d]/g, "");
 const day = s => String(s || "").slice(0, 10);
 let rows = [], filt = "대상";
 
-function card(r) {
+function card(r, open) {
   const isT = r["구분"] === "대상";
   const fresh = r["처음확인"] && (Date.now() - new Date(r["처음확인"].replace(" ", "T") + "+09:00")) < 3 * 864e5;
   const contacts = [];
@@ -98,10 +106,16 @@ function card(r) {
   const others = (r["기타연락처"] || []).map(o =>
     [o["구분"], o["부서"], o["성명"], o["전화"]].filter(Boolean).map(esc).join(" · ")).join("<br>");
   const win = r["낙찰업체"] ? `${esc(r["낙찰업체"])}${r["낙찰구분"] ? ` <small>(${esc(r["낙찰구분"])})</small>` : ""}${r["대표자"] ? ` · 대표 ${esc(r["대표자"])}` : ""}` : "";
-  return `<div class="card${fresh ? " new" : ""}">
-    <div class="top"><div class="name">${esc(r["공사명"])}</div>
-      <span class="badge ${isT ? "b-t" : "b-n"}">${isT ? "대상" : "확인 필요"}</span></div>
-    <div class="amt">총 ${eok(r["총공사금액추정"])} <small>추정가격 ${eok(r["추정가격"])}</small></div>
+  const area = String(r["현장"] || "").replace(/^경상남도\s*/, "").split(",")[0] || "지역 미상";
+  return `<details class="card${fresh ? " new" : ""}"${open ? " open" : ""}>
+    <summary>
+      <div class="top"><div class="name">${esc(r["공사명"])}</div>
+        <span class="badge ${isT ? "b-t" : "b-n"}">${isT ? "대상" : "확인 필요"}</span></div>
+      <div class="line"><span class="amt">${eok(r["총공사금액추정"])}</span>
+        <span class="area">📍 ${esc(area)}</span><span class="chev">▾</span></div>
+    </summary>
+    <div class="body">
+    <div class="amt2">총 ${eok(r["총공사금액추정"])} <small>추정가격 ${eok(r["추정가격"])}</small></div>
     ${r["공사요약"] ? `<div class="sum">${esc(r["공사요약"])}</div>` : ""}
     <dl>
       <dt>발주</dt><dd>${esc(r["발주기관"]) || "-"}</dd>
@@ -116,14 +130,15 @@ function card(r) {
     ${(r["개요"] || r["근거"]) ? `<details><summary>공사 개요·연락처 근거</summary>
       ${r["개요"] ? `<p>${esc([].concat(r["개요"]).join("\n"))}</p>` : ""}${r["근거"] ? `<p>근거: ${esc(r["근거"])}</p>` : ""}
       <p>공고번호 ${esc(r["공고번호"])} · 처음 확인 ${esc(r["처음확인"])}</p></details>` : ""}
-  </div>`;
+    </div>
+  </details>`;
 }
 
 function render() {
   const q = $("#q").value.trim().toLowerCase();
   const list = rows.filter(r => (filt === "전체" || r["구분"] === filt) &&
     (!q || JSON.stringify(r).toLowerCase().includes(q)));
-  $("#list").innerHTML = list.length ? list.map(card).join("")
+  $("#list").innerHTML = list.length ? list.map(r => card(r, !!q)).join("")
     : `<div class="empty">${rows.length ? "조건에 맞는 공사가 없습니다." : "아직 모인 공사가 없습니다."}</div>`;
 }
 
