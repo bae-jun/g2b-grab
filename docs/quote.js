@@ -203,6 +203,7 @@
         <button type="button" class="qadd" style="flex:1" data-mreset>처음 문구로 되돌리기</button>
         <button type="button" class="qadd" style="flex:1" data-msave>이 문구를 다음 견적에도 쓰기</button>
       </div>
+      <div style="font-size:12px;color:var(--sub);margin-top:6px">메일 맨 아래에는 회사 정보와 알쓸안전 유튜브·블로그(QR) 서명이 자동으로 붙어요.</div>
       <div id="qmnote" style="font-size:12px;color:var(--sub);margin-top:4px"></div>
 
       <div id="qstat"></div>
@@ -375,9 +376,8 @@
     "",
     "견적서 원본은 첨부 파일을 확인해 주세요.",
     "궁금하신 점은 편하게 연락 주십시오.",
-    "{채널안내}",
     "",
-    "{상호} / {대표자} / {전화} / {메일}",
+    "감사합니다.",
   ].join("\n");
   const TPL_KEYS = "담당자·기관·건명·상호·대표자·견적내역·공급가액·부가세·합계·전화·메일·채널안내";
 
@@ -396,7 +396,7 @@
       "견적내역": q.items.filter(it => it.name).map(it => `- ${it.name} ${it.qty}${it.unit || ""} × ${won(it.price)}원 = ${won(num(it.qty) * num(it.price))}원`).join("\n"),
       "공급가액": won(t.supply), "부가세": q.vat === "포함" ? "포함" : won(t.vat) + "원", "합계": won(t.total),
       "전화": s.tel || "", "메일": s.mail || "",
-      "채널안내": s.ytOff ? "" : `\n'알쓸안전'에서 현장 안전 지식을 전하고 있습니다.\n유튜브: ${YT_LINK}\n블로그: ${BLOG_URL}`,
+      "채널안내": "",   // 예전 양식 호환용. 채널 안내는 메일 아래 서명으로 자동으로 붙는다
     };
   }
   function fill(tpl) {
@@ -473,7 +473,9 @@
     try {
       stat("wait", "견적서를 보내는 중… (보통 1~2분 걸려요. 이 창을 닫아도 발송은 계속됩니다)");
       const payload = await gz64(JSON.stringify({ to, subject: m.subject, body: m.body, html: pdfDoc(), filename,
-        from_name: s.name || "", reply_to: s.mail || "" }));
+        from_name: s.name || "", reply_to: s.mail || "",
+        sig: { name: s.name || "", ceo: s.ceo || "", tel: s.tel || "", mail: s.mail || "", addr: s.addr || "",
+               channel: !s.ytOff, lines: String(s.ytMsg ?? YT_MSG).split("\n").filter(x => x.trim() && !/QR/.test(x)) } }));
       if (payload.length > 60000) throw new Error("견적서가 너무 큽니다. 도장 이미지를 작은 파일로 바꿔 주세요.");
       const H = { Authorization: `Bearer ${s.ghKey}`, Accept: "application/vnd.github+json" };
       const r = await fetch(`https://api.github.com/repos/${REPO}/actions/workflows/send_quote.yml/dispatches`, {

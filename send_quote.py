@@ -9,6 +9,7 @@
 """
 import base64
 import gzip
+import html
 import json
 import os
 import re
@@ -59,6 +60,65 @@ def to_pdf(html_doc, out):
         sys.exit("PDF 생성 실패")
 
 
+HERE = os.path.dirname(os.path.abspath(__file__))
+YT_URL = "https://www.youtube.com/@%EC%95%8C%EC%93%B8%EC%95%88%EC%A0%84"   # @알쓸안전
+BLOG_URL = "https://blog.naver.com/07safety"
+
+
+def body_html(text):
+    paras = [html.escape(x).replace("\n", "<br>") for x in text.strip().split("\n\n")]
+    return ('<div style="font-family:\'Malgun Gothic\',\'Apple SD Gothic Neo\',sans-serif;'
+            'font-size:14px;line-height:1.7;color:#222">'
+            + "".join(f'<p style="margin:0 0 14px">{x}</p>' for x in paras) + "</div>")
+
+
+def sig_text(sig):
+    who = " / ".join(x for x in (sig.get("name"), sig.get("ceo") and "대표 " + sig["ceo"],
+                                  sig.get("tel"), sig.get("mail")) if x)
+    out = ["--", who] if who else []
+    if sig.get("channel"):
+        out += ["", "알쓸안전 · 알아두면 쓸모있는 안전지식",
+                "유튜브 youtube.com/@알쓸안전 : " + YT_URL, "블로그 blog.naver.com/07safety : " + BLOG_URL]
+    return "\n".join(out)
+
+
+def sig_html(sig):
+    e = lambda v: html.escape(str(v or ""))
+    font = "font-family:'Malgun Gothic','Apple SD Gothic Neo',sans-serif;"
+    who = ""
+    if sig.get("name"):
+        line2 = " &nbsp;|&nbsp; ".join(x for x in (
+            e(sig.get("tel")),
+            f'<a href="mailto:{e(sig.get("mail"))}" style="color:#1a56db;text-decoration:none">{e(sig.get("mail"))}</a>' if sig.get("mail") else "",
+        ) if x)
+        who = (f'<div style="font-size:15px;font-weight:700;color:#111">{e(sig["name"])}'
+               + (f' <span style="font-weight:400;color:#555;font-size:13px">대표 {e(sig.get("ceo"))}</span>' if sig.get("ceo") else "")
+               + "</div>"
+               + (f'<div style="font-size:13px;color:#444;margin-top:2px">{line2}</div>' if line2 else "")
+               + (f'<div style="font-size:12px;color:#777;margin-top:1px">{e(sig.get("addr"))}</div>' if sig.get("addr") else ""))
+    ch = ""
+    if sig.get("channel"):
+        lines = "".join(f'<div style="font-size:12.5px;color:#444;line-height:1.6">· {e(x)}</div>' for x in (sig.get("lines") or []))
+
+        def qr(cid, url, tag, color, label, shown):
+            return (f'<td style="padding:0 0 0 14px;text-align:center;vertical-align:top;{font}">'
+                    f'<a href="{url}" style="text-decoration:none"><img src="cid:{cid}" width="78" height="78" alt="{label} QR" style="display:block;margin:0 auto 4px;border:0"></a>'
+                    f'<span style="display:inline-block;background:{color};color:#fff;font-size:10.5px;font-weight:700;border-radius:3px;padding:0 6px">{tag}</span>'
+                    f'<div style="font-size:12px;font-weight:700;color:#222;margin-top:2px">{label}</div>'
+                    f'<a href="{url}" style="font-size:11px;color:#1a56db;text-decoration:none">{shown}</a></td>')
+        ch = (f'<table role="presentation" cellpadding="0" cellspacing="0" style="margin-top:12px;border-collapse:collapse"><tr>'
+              f'<td style="vertical-align:middle;padding-right:6px;{font}">'
+              f'<div style="font-size:14.5px;font-weight:700;color:#111">알쓸안전 <span style="font-weight:400;font-size:12px;color:#555">알아두면 쓸모있는 안전지식</span></div>'
+              f'{lines}</td>'
+              + qr("ytqr", YT_URL, "YouTube", "#e00", "짧은 영상으로 보기", "youtube.com/@알쓸안전")
+              + qr("blogqr", BLOG_URL, "blog", "#03c75a", "법령·실무 해설 읽기", "blog.naver.com/07safety")
+              + "</tr></table>")
+    if not (who or ch):
+        return ""
+    return (f'<div style="{font}margin-top:22px;padding-top:12px;border-top:2px solid #333;max-width:620px">'
+            f"{who}{ch}</div>")
+
+
 def main():
     p = load_payload()
     to = [a.strip() for a in re.split(r"[,;\s]+", p.get("to", "")) if a.strip()]
@@ -82,7 +142,16 @@ def main():
     reply = (p.get("reply_to") or "").strip()
     if reply and MAIL_RE.match(reply) and reply.lower() != sender.lower():
         msg["Reply-To"] = reply
-    msg.set_content(p.get("body") or "견적서를 보내드립니다.")
+    body = p.get("body") or "견적서를 보내드립니다."
+    sig = p.get("sig") or {}
+    msg.set_content(body + "\n\n" + sig_text(sig))          # 글자만 보이는 메일 앱용
+    msg.add_alternative(body_html(body) + sig_html(sig), subtype="html")
+    if sig.get("channel"):                                  # 서명 속 QR 그림 (메일 안에 붙임)
+        html_part = msg.get_payload()[-1]
+        for cid, fn in (("ytqr", "yt-qr.png"), ("blogqr", "blog-qr.png")):
+            with open(os.path.join(HERE, "docs", fn), "rb") as f:
+                html_part.add_related(f.read(), maintype="image", subtype="png", cid=f"<{cid}>",
+                                      filename=fn, disposition="inline")
     with open(pdf, "rb") as f:
         msg.add_attachment(f.read(), maintype="application", subtype="pdf",
                            filename=p.get("filename") or "견적서.pdf")

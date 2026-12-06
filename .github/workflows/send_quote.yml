@@ -36,7 +36,11 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: send_quote.py
+          sparse-checkout: |
+            send_quote.py
+            docs/yt-qr.png
+            docs/blog-qr.png
+          sparse-checkout-cone-mode: false
       - name: 한글 글꼴
         run: sudo apt-get install -y -qq fonts-nanum > /dev/null 2>&1 || true
       - name: PDF 만들고 메일 보내기
