@@ -9,7 +9,8 @@
   const won = n => Math.round(n || 0).toLocaleString("ko-KR");
   const num = v => Number(String(v ?? "").replace(/[^\d.-]/g, "")) || 0;
   const YT_URL = "https://www.youtube.com/@알쓸안전";
-  const YT_MSG = "현장에서 바로 쓰는 안전 지식을 짧은 영상으로 전하고 있습니다.\n안전보건대장·위험성평가 등 발주자·현장 관리자에게 필요한 내용도 함께 다룹니다.";
+  const BLOG_URL = "https://blog.naver.com/07safety";
+  const YT_MSG = "현장에서 바로 쓰는 안전 지식을 유튜브 영상과 블로그 글로 전하고 있습니다.\n안전보건대장·위험성평가 등 발주자·현장 관리자에게 필요한 내용도 함께 다룹니다.";
   const today = () => new Date().toLocaleDateString("sv-SE");
 
   // 12,345,000 → "일천이백삼십사만오천"
@@ -73,12 +74,15 @@
   .qs .to { font-size: 14px; line-height: 1.9; }
   .qs .to b { font-size: 17px; }
   .qs .sup th { width: 17%; white-space: nowrap; }
-  .qs .yt { margin-top: 14px; border: 1px solid #333; display: flex; align-items: center; gap: 14px; padding: 10px 12px; break-inside: avoid; }
-  .qs .yt img { width: 86px; height: 86px; flex: none; }
+  .qs .yt { margin-top: 14px; border: 1px solid #333; padding: 10px 12px; break-inside: avoid; }
   .qs .yt .t1 { font-size: 15px; font-weight: 700; }
-  .qs .yt .t1 span { display: inline-block; background: #e00; color: #fff; border-radius: 4px; font-size: 11px; padding: 1px 6px; margin-right: 6px; vertical-align: 2px; }
   .qs .yt .t2 { margin-top: 3px; line-height: 1.55; white-space: pre-line; }
-  .qs .yt .t3 { margin-top: 3px; color: #555; font-size: 11.5px; }
+  .qs .yt .qrs { display: flex; gap: 22px; margin-top: 8px; }
+  .qs .yt .qr { display: flex; align-items: center; gap: 9px; }
+  .qs .yt .qr img { width: 78px; height: 78px; flex: none; }
+  .qs .yt .tag { display: inline-block; color: #fff; border-radius: 4px; font-size: 11px; padding: 1px 6px; font-weight: 700; }
+  .qs .yt .k { font-weight: 700; margin-top: 3px; }
+  .qs .yt .u { color: #555; font-size: 11.5px; }
   .qs .seal { position: relative; }
   .qs .seal img { position: absolute; right: 2px; top: -10px; width: 46px; height: 46px; opacity: .85; }
   .qs .total { margin: 14px 0 10px; border: 2px solid #333; padding: 9px 12px; font-size: 15px; font-weight: 700; display: flex; justify-content: space-between; }
@@ -148,7 +152,7 @@
         <label>이메일</label><input data-s="mail" inputmode="email" value="${esc(sup.mail)}">
         <label>도장 이미지 (선택, 견적서 대표자 옆에 찍힘)</label><input type="file" accept="image/*" data-seal>
         ${sup.seal ? `<img src="${sup.seal}" style="width:48px;height:48px;margin-top:6px"> <button type="button" class="qadd" style="width:auto;padding:4px 10px" data-noseal>도장 지우기</button>` : ""}
-        <label><input type="checkbox" data-yt ${sup.ytOff ? "" : "checked"} style="width:auto;vertical-align:-2px"> 견적서에 유튜브 '알쓸안전' 채널 안내(QR) 넣기</label>
+        <label><input type="checkbox" data-yt ${sup.ytOff ? "" : "checked"} style="width:auto;vertical-align:-2px"> 견적서에 '알쓸안전' 유튜브·블로그 안내(QR) 넣기</label>
         <label>채널 안내 문구</label><textarea data-s="ytMsg" rows="2">${esc(sup.ytMsg ?? YT_MSG)}</textarea>
         <label>기본 비고 문구 (견적서마다 자동으로 들어감)</label><textarea data-s="note" rows="2">${esc(sup.note)}</textarea>
       </details>
@@ -287,11 +291,15 @@
       </table>
       <div class="note">유효기간 : ${esc(q.valid)}${q.note ? "\n" + esc(q.note) : ""}</div>
       ${s.ytOff ? "" : `<div class="yt">
-        <img src="yt-qr.svg" alt="알쓸안전 유튜브 QR">
-        <div>
-          <div class="t1"><span>YouTube</span>알쓸안전 · 알아두면 쓸모있는 안전지식</div>
-          <div class="t2">${esc(s.ytMsg ?? YT_MSG)}</div>
-          <div class="t3">QR코드를 찍으면 채널로 연결됩니다 · youtube.com/@알쓸안전</div>
+        <div class="t1">알쓸안전 · 알아두면 쓸모있는 안전지식</div>
+        <div class="t2">${esc(s.ytMsg ?? YT_MSG)}</div>
+        <div class="qrs">
+          <div class="qr"><img src="yt-qr.svg" alt="유튜브 QR"><div>
+            <span class="tag" style="background:#e00">YouTube</span><div class="k">짧은 영상으로 보기</div>
+            <div class="u">youtube.com/@알쓸안전</div></div></div>
+          <div class="qr"><img src="blog-qr.svg" alt="블로그 QR"><div>
+            <span class="tag" style="background:#03c75a">blog</span><div class="k">법령·실무 해설 읽기</div>
+            <div class="u">blog.naver.com/07safety</div></div></div>
         </div>
       </div>`}
     </div>`;
@@ -322,7 +330,7 @@
       "",
       "견적서 원본은 첨부 파일을 확인해 주세요.",
       "궁금하신 점은 편하게 연락 주십시오.",
-      ...(s.ytOff ? [] : ["", `유튜브 '알쓸안전'에서 현장 안전 지식을 전하고 있습니다: ${YT_URL}`]),
+      ...(s.ytOff ? [] : ["", "'알쓸안전'에서 현장 안전 지식을 전하고 있습니다.", `유튜브: ${YT_URL}`, `블로그: ${BLOG_URL}`]),
       "",
       [s.name, s.ceo, s.tel, s.mail].filter(Boolean).join(" / "),
     ].join("\n");
