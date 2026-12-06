@@ -133,14 +133,32 @@
   function showPreview() {
     rememberItems();
     document.getElementById("qpaper").innerHTML = sheetHtml();
+    if (pv.hidden) pushLayer();
     pv.hidden = false; pv.scrollTop = 0; fitPreview();
     document.querySelectorAll("#qpaper img").forEach(i => i.complete || (i.onload = fitPreview));
   }
   window.addEventListener("resize", () => { if (!pv.hidden) fitPreview(); });
   pv.addEventListener("click", e => {
-    if (e.target.closest("[data-pvclose]")) pv.hidden = true;
+    if (e.target.closest("[data-pvclose]")) closeLayer(() => { pv.hidden = true; });
     else if (e.target.closest("[data-pvpdf]")) printQuote();
-    else if (e.target.closest("[data-pvsend]")) { pv.hidden = true; sendQuote(); }
+    else if (e.target.closest("[data-pvsend]")) { closeLayer(() => { pv.hidden = true; }); sendQuote(); }
+  });
+
+  // 휴대폰 '뒤로가기'를 누르면 페이지를 떠나지 않고 열린 창(미리보기 → 견적서)만 하나씩 닫는다.
+  // 창을 열 때마다 방문 기록을 한 칸 쌓고, 버튼으로 닫을 때는 그 칸을 되돌린다.
+  let layers = 0, skipPop = 0;
+  function pushLayer() { history.pushState({ qlayer: Date.now() }, ""); layers++; }
+  function closeLayer(fn, n = 1) {
+    fn();
+    const k = Math.min(n, layers);
+    if (k > 0) { layers -= k; skipPop++; history.go(-k); }
+  }
+  window.addEventListener("popstate", () => {
+    if (skipPop > 0) { skipPop--; return; }
+    if (layers === 0) return;
+    layers--;
+    if (!pv.hidden) pv.hidden = true;
+    else if (!qm.hidden) closeNow();
   });
 
   const qm = document.getElementById("qm"), box = document.getElementById("qbox");
@@ -538,13 +556,15 @@
     } finally { btn.disabled = false; }
   }
 
-  function close() { qm.hidden = true; document.body.style.overflow = ""; if (cur && cur.onClose) cur.onClose(); }
+  function closeNow() { qm.hidden = true; document.body.style.overflow = ""; if (cur && cur.onClose) cur.onClose(); }
+  function close() { const n = pv.hidden ? 1 : 2; closeLayer(() => { pv.hidden = true; closeNow(); }, n); }
 
   // index.html에서 부른다: openQuote(행, 표시저장소, 저장함수, 닫힐 때 콜백)
   window.openQuote = function (row, marks, saveFn, onClose) {
     const no = row["공고번호"], m = marks[no] || {};
     cur = { row, marks, no, save: saveFn, onClose, q: m.quote || blankQuote(row) };
     draw();
+    if (qm.hidden) pushLayer();
     qm.hidden = false; document.body.style.overflow = "hidden"; qm.scrollTop = 0;
   };
   window.hasQuote = (marks, no) => !!((marks[no] || {}).quote);
