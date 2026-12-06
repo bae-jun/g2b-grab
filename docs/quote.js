@@ -10,7 +10,7 @@
   const num = v => Number(String(v ?? "").replace(/[^\d.-]/g, "")) || 0;
   const YT_URL = "https://www.youtube.com/@알쓸안전";
   const BLOG_URL = "https://blog.naver.com/07safety";
-  const YT_MSG = "현장에서 바로 쓰는 안전 지식을 유튜브 영상과 블로그 글로 전하고 있습니다.\n안전보건대장·위험성평가 등 발주자·현장 관리자에게 필요한 내용도 다룹니다.";
+  const YT_MSG = "현장에서 바로 쓰는 안전 지식을 영상과 글로 전합니다\n안전보건대장·위험성평가 등 발주자 실무 내용 수록\nQR코드를 찍으면 채널로 바로 연결됩니다";
   const today = () => new Date().toLocaleDateString("sv-SE");
 
   // 12,345,000 → "일천이백삼십사만오천"
@@ -74,15 +74,20 @@
   .qs .to { font-size: 14px; line-height: 1.9; }
   .qs .to b { font-size: 17px; }
   .qs .sup th { width: 17%; white-space: nowrap; }
-  .qs .yt { margin-top: 14px; border: 1px solid #333; padding: 12px 14px; break-inside: avoid;
-             display: grid; grid-template-columns: 1fr auto auto; gap: 18px; align-items: center; }
-  .qs .yt .t1 { font-size: 15px; font-weight: 700; }
-  .qs .yt .t2 { margin-top: 5px; line-height: 1.6; white-space: pre-line; }
-  .qs .yt .qr { text-align: center; width: 118px; }
-  .qs .yt .qr img { width: 88px; height: 88px; display: block; margin: 0 auto 4px; }
-  .qs .yt .tag { display: inline-block; color: #fff; border-radius: 4px; font-size: 10.5px; padding: 0 6px; font-weight: 700; }
-  .qs .yt .k { font-weight: 700; font-size: 12px; margin-top: 2px; }
-  .qs .yt .u { color: #555; font-size: 10.5px; white-space: nowrap; }
+  .qs .yt { margin-top: 14px; border: 1px solid #333; padding: 12px 16px; break-inside: avoid;
+             display: grid; grid-template-columns: 1fr 128px 128px; gap: 10px; align-items: stretch; }
+  .qs .yt .txt { display: flex; flex-direction: column; justify-content: center; word-break: keep-all; }
+  .qs .yt .t1 { font-size: 19px; font-weight: 700; padding-bottom: 7px; margin-bottom: 7px; border-bottom: 2px solid #333; }
+  .qs .yt .t1 small { font-size: 13px; font-weight: 400; color: #444; margin-left: 4px; }
+  .qs .yt ul { margin: 0; padding: 0; list-style: none; }
+  .qs .yt li { font-size: 14px; line-height: 1.75; padding-left: 12px; position: relative; }
+  .qs .yt li::before { content: ""; position: absolute; left: 1px; top: .78em; width: 5px; height: 5px; background: #333; border-radius: 50%; }
+  .qs .yt .qr { text-align: center; display: flex; flex-direction: column; align-items: center; justify-content: center;
+                border-left: 1px dashed #bbb; padding-left: 10px; }
+  .qs .yt .qr img { width: 92px; height: 92px; display: block; margin-bottom: 5px; }
+  .qs .yt .tag { display: inline-block; color: #fff; border-radius: 4px; font-size: 10.5px; padding: 0 7px; font-weight: 700; }
+  .qs .yt .k { font-weight: 700; font-size: 12px; margin-top: 3px; white-space: nowrap; }
+  .qs .yt .u { color: #555; font-size: 10px; white-space: nowrap; letter-spacing: -.2px; }
   .qs .seal { position: relative; }
   .qs .seal img { position: absolute; right: 2px; top: -10px; width: 46px; height: 46px; opacity: .85; }
   .qs .total { margin: 14px 0 10px; border: 2px solid #333; padding: 9px 12px; font-size: 15px; font-weight: 700; display: flex; justify-content: space-between; }
@@ -153,7 +158,7 @@
         <label>도장 이미지 (선택, 견적서 대표자 옆에 찍힘)</label><input type="file" accept="image/*" data-seal>
         ${sup.seal ? `<img src="${sup.seal}" style="width:48px;height:48px;margin-top:6px"> <button type="button" class="qadd" style="width:auto;padding:4px 10px" data-noseal>도장 지우기</button>` : ""}
         <label><input type="checkbox" data-yt ${sup.ytOff ? "" : "checked"} style="width:auto;vertical-align:-2px"> 견적서에 '알쓸안전' 유튜브·블로그 안내(QR) 넣기</label>
-        <label>채널 안내 문구</label><textarea data-s="ytMsg" rows="2">${esc(sup.ytMsg ?? YT_MSG)}</textarea>
+        <label>채널 안내 문구</label><textarea data-s="ytMsg" rows="3" placeholder="한 줄에 한 항목씩">${esc(sup.ytMsg ?? YT_MSG)}</textarea>
         <label>기본 비고 문구 (견적서마다 자동으로 들어감)</label><textarea data-s="note" rows="2">${esc(sup.note)}</textarea>
       </details>
 
@@ -291,8 +296,8 @@
       </table>
       <div class="note">유효기간 : ${esc(q.valid)}${q.note ? "\n" + esc(q.note) : ""}</div>
       ${s.ytOff ? "" : `<div class="yt">
-        <div><div class="t1">알쓸안전 · 알아두면 쓸모있는 안전지식</div>
-          <div class="t2">${esc(s.ytMsg ?? YT_MSG)}</div></div>
+        <div class="txt"><div class="t1">알쓸안전<small>알아두면 쓸모있는 안전지식</small></div>
+          <ul>${String(s.ytMsg ?? YT_MSG).split("\n").filter(x => x.trim()).map(x => `<li>${esc(x)}</li>`).join("")}</ul></div>
         <div class="qr"><img src="yt-qr.svg" alt="유튜브 QR">
           <span class="tag" style="background:#e00">YouTube</span><div class="k">짧은 영상으로 보기</div>
           <div class="u">youtube.com/@알쓸안전</div></div>
