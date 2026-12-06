@@ -10,7 +10,7 @@
   const num = v => Number(String(v ?? "").replace(/[^\d.-]/g, "")) || 0;
   const YT_URL = "https://www.youtube.com/@알쓸안전";
   const BLOG_URL = "https://blog.naver.com/07safety";
-  const YT_MSG = "현장에서 바로 쓰는 안전 지식을 유튜브 영상과 블로그 글로 전하고 있습니다.\n안전보건대장·위험성평가 등 발주자·현장 관리자에게 필요한 내용도 함께 다룹니다.";
+  const YT_MSG = "현장에서 바로 쓰는 안전 지식을 유튜브 영상과 블로그 글로 전하고 있습니다.\n안전보건대장·위험성평가 등 발주자·현장 관리자에게 필요한 내용도 다룹니다.";
   const today = () => new Date().toLocaleDateString("sv-SE");
 
   // 12,345,000 → "일천이백삼십사만오천"
@@ -74,15 +74,15 @@
   .qs .to { font-size: 14px; line-height: 1.9; }
   .qs .to b { font-size: 17px; }
   .qs .sup th { width: 17%; white-space: nowrap; }
-  .qs .yt { margin-top: 14px; border: 1px solid #333; padding: 10px 12px; break-inside: avoid; }
+  .qs .yt { margin-top: 14px; border: 1px solid #333; padding: 12px 14px; break-inside: avoid;
+             display: grid; grid-template-columns: 1fr auto auto; gap: 18px; align-items: center; }
   .qs .yt .t1 { font-size: 15px; font-weight: 700; }
-  .qs .yt .t2 { margin-top: 3px; line-height: 1.55; white-space: pre-line; }
-  .qs .yt .qrs { display: flex; gap: 22px; margin-top: 8px; }
-  .qs .yt .qr { display: flex; align-items: center; gap: 9px; }
-  .qs .yt .qr img { width: 78px; height: 78px; flex: none; }
-  .qs .yt .tag { display: inline-block; color: #fff; border-radius: 4px; font-size: 11px; padding: 1px 6px; font-weight: 700; }
-  .qs .yt .k { font-weight: 700; margin-top: 3px; }
-  .qs .yt .u { color: #555; font-size: 11.5px; }
+  .qs .yt .t2 { margin-top: 5px; line-height: 1.6; white-space: pre-line; }
+  .qs .yt .qr { text-align: center; width: 118px; }
+  .qs .yt .qr img { width: 88px; height: 88px; display: block; margin: 0 auto 4px; }
+  .qs .yt .tag { display: inline-block; color: #fff; border-radius: 4px; font-size: 10.5px; padding: 0 6px; font-weight: 700; }
+  .qs .yt .k { font-weight: 700; font-size: 12px; margin-top: 2px; }
+  .qs .yt .u { color: #555; font-size: 10.5px; white-space: nowrap; }
   .qs .seal { position: relative; }
   .qs .seal img { position: absolute; right: 2px; top: -10px; width: 46px; height: 46px; opacity: .85; }
   .qs .total { margin: 14px 0 10px; border: 2px solid #333; padding: 9px 12px; font-size: 15px; font-weight: 700; display: flex; justify-content: space-between; }
@@ -291,16 +291,14 @@
       </table>
       <div class="note">유효기간 : ${esc(q.valid)}${q.note ? "\n" + esc(q.note) : ""}</div>
       ${s.ytOff ? "" : `<div class="yt">
-        <div class="t1">알쓸안전 · 알아두면 쓸모있는 안전지식</div>
-        <div class="t2">${esc(s.ytMsg ?? YT_MSG)}</div>
-        <div class="qrs">
-          <div class="qr"><img src="yt-qr.svg" alt="유튜브 QR"><div>
-            <span class="tag" style="background:#e00">YouTube</span><div class="k">짧은 영상으로 보기</div>
-            <div class="u">youtube.com/@알쓸안전</div></div></div>
-          <div class="qr"><img src="blog-qr.svg" alt="블로그 QR"><div>
-            <span class="tag" style="background:#03c75a">blog</span><div class="k">법령·실무 해설 읽기</div>
-            <div class="u">blog.naver.com/07safety</div></div></div>
-        </div>
+        <div><div class="t1">알쓸안전 · 알아두면 쓸모있는 안전지식</div>
+          <div class="t2">${esc(s.ytMsg ?? YT_MSG)}</div></div>
+        <div class="qr"><img src="yt-qr.svg" alt="유튜브 QR">
+          <span class="tag" style="background:#e00">YouTube</span><div class="k">짧은 영상으로 보기</div>
+          <div class="u">youtube.com/@알쓸안전</div></div>
+        <div class="qr"><img src="blog-qr.svg" alt="블로그 QR">
+          <span class="tag" style="background:#03c75a">blog</span><div class="k">법령·실무 해설 읽기</div>
+          <div class="u">blog.naver.com/07safety</div></div>
       </div>`}
     </div>`;
   }
