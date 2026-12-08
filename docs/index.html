@@ -283,6 +283,12 @@ Promise.all([
   fetch("data/runs.json", {cache: "no-store"}).then(r => r.ok ? r.json() : []).catch(() => []),
 ]).then(([l, runs]) => {
   rows = l;
+  // 재공고로 하나로 합쳐진 공사: 예전 공고번호에 해 둔 표시·견적을 새 번호로 옮긴다
+  let moved = false;
+  l.forEach(r => (r["이전공고"] || []).forEach(old => {
+    if (marks[old] && !marks[r["공고번호"]]) { marks[r["공고번호"]] = marks[old]; delete marks[old]; moved = true; }
+  }));
+  if (moved) saveMarks();
   const t = l.filter(r => r["구분"] === "대상");
   $("#s-t").textContent = t.length;
   $("#s-n").textContent = l.length - t.length;

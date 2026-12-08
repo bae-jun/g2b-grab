@@ -200,6 +200,53 @@ def _region_keywords(g, region):
     return kws
 
 
+def _work_key(name, inst, prc):
+    """같은 공사인지 가르는 열쇠: 공사명(공백 무시)·발주기관·추정가격"""
+    n = "".join(str(name or "").split())
+    try:
+        p = int(float(prc or 0))
+    except (TypeError, ValueError):
+        p = 0
+    return (n, str(inst or "").strip(), p)
+
+
+def _one_per_work(lst):
+    """재공고로 공고번호만 바뀐 같은 공사는 가장 최근 공고 하나만 남긴다"""
+    best = {}
+    for total, prc, it in lst:
+        k = _work_key(it.get("bidNtceNm"), it.get("dminsttNm") or it.get("ntceInsttNm"), prc)
+        rank = (str(it.get("opengDt", "")), str(it.get("bidNtceNo", "")))
+        if k not in best or rank > best[k][0]:
+            best[k] = (rank, (total, prc, it))
+    return [v[1] for v in best.values()]
+
+
+def _merge_dupes(rows):
+    """누적 기록에서 같은 공사가 여러 공고번호로 있으면 하나로 합친다.
+    낙찰업체가 나온 것 > 개찰일 늦은 것 > 공고번호 큰 것 순으로 남기고,
+    나머지 번호는 '이전공고'에 적어 둔다 (대시보드 표시를 옮겨 붙이는 데 씀)."""
+    groups = {}
+    for r in rows:
+        groups.setdefault(_work_key(r.get("공사명"), r.get("발주기관"), r.get("추정가격")), []).append(r)
+    out = []
+    for g in groups.values():
+        g.sort(key=lambda r: (bool(r.get("낙찰업체")), r.get("구분") == "대상",
+                              str(r.get("개찰일시", "")), str(r.get("공고번호", ""))), reverse=True)
+        keep = dict(g[0])
+        if len(g) > 1:
+            prev = set(keep.get("이전공고") or [])
+            for r in g[1:]:
+                prev.add(r["공고번호"])
+                prev.update(r.get("이전공고") or [])
+            prev.discard(keep["공고번호"])
+            keep["이전공고"] = sorted(prev)
+            firsts = [r.get("처음확인") for r in g if r.get("처음확인")]
+            if firsts:
+                keep["처음확인"] = min(firsts)
+        out.append(keep)
+    return out
+
+
 def find_targets(g, date_from, date_to, region, task="공사", log=print):
     """반환: 대상 목록(dict), 경계 목록(dict) — 금액 큰 순"""
     begin = date_from.strftime("%Y%m%d") + "0000"
@@ -223,6 +270,10 @@ def find_targets(g, date_from, date_to, region, task="공사", log=print):
                    str(latest[no].get("bidNtceOrd", ""))):
             latest[no] = it
 
+    # 취소공고는 버린다 (취소 후 재공고하면 공고번호가 새로 붙어 같은 공사가 두 번 잡힘)
+    latest = {no: it for no, it in latest.items()
+              if "취소" not in str(it.get("ntceKindNm", ""))}
+
     site_kws = g["RGN_NAME_KEYWORDS"].get(region, [region])
     inst_kws = _region_keywords(g, region)
     targets, near = [], []
@@ -243,6 +294,7 @@ def find_targets(g, date_from, date_to, region, task="공사", log=print):
             targets.append((total, prc, it))
         elif total >= THRESHOLD_TOTAL * NEAR_RATIO:
             near.append((total, prc, it))
+    targets, near = _one_per_work(targets), _one_per_work(near)
     log(f"[대장] 전국 공고 {len(latest)}건 중 {region} 현장 "
         f"50억 이상 {len(targets)}건, 40~50억 {len(near)}건")
 
@@ -344,7 +396,7 @@ def save_history(targets, near, date_from, date_to, region, log=print):
         old = rows.get(t["공고번호"], {})
         rows[t["공고번호"]] = {**old, **t, "구분": "확인필요",
                             "처음확인": old.get("처음확인", now), "갱신": now}
-    out = sorted(rows.values(),
+    out = sorted(_merge_dupes(list(rows.values())),
                  key=lambda r: (str(r.get("개찰일시", "")), r["공고번호"]),
                  reverse=True)
     with open(path, "w", encoding="utf-8") as f:
