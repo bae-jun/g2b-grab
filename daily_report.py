@@ -270,6 +270,30 @@ def main():
         print(tb, flush=True)
         ledger_lines = ["■ 안전보건대장 대상 확인 중 오류가 났습니다 "
                         "(아래 기존 리포트는 정상).", tb[-600:], "─" * 30]
+    # ── 설계용역 공고 (기본안전보건대장 단계 영업용) ──
+    # 실패해도 나머지 리포트는 나가야 하므로 따로 감싼다
+    design_lines = []
+    try:
+        import design_watch as dw
+        dt, dn = dw.find_designs(g, d_from, d_to, region)
+        design_lines = dw.mail_lines(dt, dn, d_from, d_to)
+        try:
+            dw.save_designs(dt, dn)
+        except Exception as e:
+            print(f"[설계] 대시보드 기록 저장 실패: {e}")
+        if dt or dn:
+            import safety_ledger as sl
+            n = sl.send_telegram(dw.telegram_messages(dt, dn))
+            print(f"[설계] 텔레그램 {n}건 전송")
+            today = datetime.date.today().strftime("%Y-%m-%d")
+            subject = subject or f"[나라장터] {today} 개찰결과 리포트"
+            subject = subject.replace("[나라장터]", f"[나라장터] 📐설계용역 {len(dt) + len(dn)}건 /", 1)
+    except Exception:
+        tb = traceback.format_exc()
+        print(tb, flush=True)
+        design_lines = ["■ 설계용역 공고 확인 중 오류가 났습니다.", tb[-600:], "─" * 30]
+    ledger_lines = ledger_lines + ([""] if ledger_lines else []) + design_lines
+
     summary = ledger_lines + ([""] if ledger_lines else []) + summary
 
     if not saved["files"]:
