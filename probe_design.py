@@ -14,9 +14,24 @@ begin = (today - datetime.timedelta(days=int(os.environ.get("DAYS", "14")))).str
 end = today.strftime("%Y%m%d") + "2359"
 class L:
     def write(self, t): pass
-items, err = g["call_api"](g["BID_BASES"], g["TASKS"]["용역"][0],
-                           {"inqryDiv": 1, "inqryBgnDt": begin, "inqryEndDt": end}, L())
-out = {"err": str(err)[:300], "total": len(items)}
+op = g["TASKS"]["용역"][0]
+diag = []
+for base in g["BID_BASES"][:4]:
+    try:
+        r = requests.get(f"{base}/{op}", params={"serviceKey": g["get_service_key"](), "pageNo": 1, "numOfRows": 5,
+                         "type": "json", "inqryDiv": 1, "inqryBgnDt": today.strftime("%Y%m%d") + "0000",
+                         "inqryEndDt": today.strftime("%Y%m%d") + "2359"}, headers=g["HEADERS"], timeout=30)
+        diag.append([base, r.status_code, r.text[:300]])
+    except Exception as e:
+        diag.append([base, "exc", str(e)[:200]])
+items, err = [], None
+d = today - datetime.timedelta(days=int(os.environ.get("DAYS", "14")))
+while d <= today:
+    part, e = g["call_api"](g["BID_BASES"], op, {"inqryDiv": 1, "inqryBgnDt": d.strftime("%Y%m%d") + "0000",
+                                                 "inqryEndDt": d.strftime("%Y%m%d") + "2359"}, L())
+    items += part; err = err or e
+    d += datetime.timedelta(days=1)
+out = {"err": str(err)[:300], "total": len(items), "diag": diag}
 if items:
     out["keys"] = sorted(items[0].keys())
 kws = g["RGN_NAME_KEYWORDS"]["경상남도"] + [k for k in g["INSTT_KEYWORDS"].get("경상남도", [])]
