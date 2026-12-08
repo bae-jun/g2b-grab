@@ -113,6 +113,8 @@ def find_designs(g, date_from, date_to, region="경상남도", log=print):
         blob = str(it.get("dminsttNm", "")) + str(it.get("ntceInsttNm", ""))
         if not any(k in blob for k in kws):
             continue
+        if region == "경상남도" and re.search(r"강원|경기|경상북도|전라|충청|제주|서울|부산|울산|대구|인천|광주|대전|세종", blob):
+            continue                         # '고성'처럼 다른 지역에도 있는 이름 걸러냄
         fee = g["price_of"](it) or g["fetch_bsis_price"](no, "용역")
         if fee < FEE_SCAN_MIN:
             continue
