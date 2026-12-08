@@ -56,16 +56,16 @@ out["rows"] = rows
 if design:
     out["sample_item"] = {k: v for k, v in max(design, key=lambda it: g["price_of"](it)).items() if v}
 # 상위 12건 첨부에서 '공사비' 문구 찾기
-pat = re.compile(r".{0,40}(추정\s*공사비|총\s*공사비|공사비|사업비|총사업비).{0,60}")
-for r, it in zip(rows[:12], sorted(design, key=lambda it: -g["price_of"](it))[:12]):
+pat = re.compile(r".{0,80}(안전보건\s*대장|설계안전성|추정\s*공사비|총\s*공사비).{0,80}")
+for r, it in zip(rows, sorted(design, key=lambda it: -g["price_of"](it))):
     hits = []
-    for fname, url in g["attachments_of"](it, 3):
+    for fname, url in g["attachments_of"](it, 5):
         try:
             resp = requests.get(url, headers=g["HEADERS"], timeout=60)
             txt = g["extract_text"](fname, resp.content) or ""
         except Exception as e:
             hits.append(f"{fname}: 실패 {e}"); continue
-        found = [m.group(0).replace("\n", " ") for m in pat.finditer(txt)][:4]
+        found = [m.group(0).replace("\n", " ") for m in pat.finditer(txt)][:8]
         hits.append({"file": fname, "len": len(txt), "hits": found})
     r["attach"] = hits
 os.makedirs("out", exist_ok=True)
